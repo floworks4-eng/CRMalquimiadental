@@ -1,0 +1,348 @@
+// Operaciones que n8n puede pedirle a la plataforma. La base llega como parametro para probarlas contra PGlite.
+import { z } from 'zod'
+import { formatBs } from '@/lib/domain/money'
+import { normalizeName } from '@/lib/domain/text'
+import { addDays, localDate, todayLaPaz } from '@/lib/domain/time'
+import { MESSAGES, amountsIn, isClearYes, parseInbound, reviewReply, triage, type Escalation } from './rules'
+
+export type BotDb = { rpc: (fn: string, args: Record<string, unknown>) => Promise<unknown> }
+type TurnState = {
+  conversationId: string
+  phone: string
+  businessNumber: string | null
+  text: string
+  executedThisTurn: boolean
+  pendingProposal: boolean
+}
+
+type Treatment = { id: string; name: string; durationMin: number; priceCents: number | null }
+type Catalog = {
+  clinic: { name: string; address: string | null; phone: string | null }
+  sharePrices: boolean
+  ackComplaints: boolean
+  info: string
+  hours: { weekday: number; closed: boolean; opens: string | null; closes: string | null }[]
+  holidays: { date: string; name: string }[]
+  treatments: Treatment[]
+}
+type Appointment = { id: string; startsAt: string; status: string; treatmentId: string | null; treatment: string | null }
+type Claim = {
+  proceed: boolean
+  reason?: string
+  retry?: boolean
+  conversationId: string
+  phone: string
+  businessNumber: string | null
+  profileName: string | null
+  patientName: string | null
+  leadStage: string
+  fromAd: string | null
+  pending: { kind: string; body: string | null }[]
+  history: { direction: 'in' | 'out'; body: string }[]
+  proposal: { action: string; startsAt: string; patientName: string | null; treatment: string | null } | null
+  appointments: Appointment[]
+}
+
+const TZ = 'America/La_Paz'
+const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
+export const when = (iso: string) =>
+  new Intl.DateTimeFormat('es-BO', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso))
+/** ISO con desfase de La Paz: es lo que el modelo devuelve al proponer. */
+const localIso = (iso: string) => new Date(new Date(iso).getTime() - 4 * 3_600_000).toISOString().slice(0, 16) + ':00-04:00'
+
+const ERRORS: Record<string, string> = {
+  SLOT_TAKEN: 'Ese horario no está disponible. Consulte de nuevo y ofrezca otras opciones.',
+  NAME_REQUIRED: 'Falta el nombre y apellido de la persona que se atenderá.',
+  OTHER_PERSON: 'La cita parece ser para otra persona. Derive a recepción con derivar_a_equipo (tipo appointment).',
+  TOO_MANY: 'Este número ya tiene dos citas futuras. Derive a recepción.',
+  NO_PROPOSAL: 'No hay nada por confirmar. Primero use proponer_cita.',
+  EXPIRED: 'La propuesta venció. Vuelva a consultar horarios y proponer.',
+  NEEDS_CONFIRMATION: 'Aún no se puede ejecutar: pida confirmación y espere la respuesta del paciente.',
+  HUMAN_MODE: 'La conversación está en manos del equipo. No haga cambios.',
+  NOT_FOUND: 'No se encontró ese dato para este paciente.',
+  INVALID_PAYLOAD: 'Faltan datos. Revise tratamiento, fecha y hora.',
+  BAD_RANGE: 'El rango de fechas no es válido (máximo 31 días).',
+}
+const codeOf = (e: unknown) => Object.keys(ERRORS).find((k) => String((e as Error)?.message ?? e).includes(k))
+/** El modelo recibe el motivo y puede corregirse; lo desconocido se propaga. */
+async function tool<T>(run: () => Promise<T>) {
+  try {
+    return { ok: true as const, ...(await run()) }
+  } catch (e) {
+    const code = codeOf(e)
+    if (!code) throw e
+    return { ok: false as const, error: code, instruction: ERRORS[code] }
+  }
+}
+
+const uuid = z.uuid()
+const optional = <T extends z.ZodType>(s: T) => z.preprocess((v) => (v === '' || v === null || v === 'null' ? undefined : v), s.optional())
+const turnRef = z.object({ conversationId: uuid, messageId: uuid })
+const KIND = z.enum(['complaint', 'emergency', 'human_request', 'billing', 'appointment', 'clinical', 'technical', 'other'])
+
+const catalog = async (db: BotDb) => (await db.rpc('bot_catalog', {})) as Catalog
+const turnState = async (db: BotDb, messageId: string) => (await db.rpc('bot_turn_state', { p_message: messageId })) as TurnState | null
+
+async function findTreatment(db: BotDb, ref: string) {
+  const list = (await catalog(db)).treatments
+  const wanted = normalizeName(ref)
+  const hit = list.find((t) => t.id === ref) ?? list.find((t) => normalizeName(t.name) === wanted)
+  const partial = list.filter((t) => normalizeName(t.name).includes(wanted))
+  const found = hit ?? (partial.length === 1 ? partial[0] : undefined)
+  if (!found) throw new Error('NOT_FOUND')
+  return found
+}
+
+function describeCatalog(c: Catalog) {
+  const hours = c.hours.map((h) => `${DAYS[h.weekday]}: ${h.closed ? 'cerrado' : `${h.opens?.slice(0, 5)} a ${h.closes?.slice(0, 5)}`}`)
+  return {
+    clinica: c.clinic.name,
+    direccion: c.clinic.address ?? 'No registrada: la confirma el equipo.',
+    telefono: c.clinic.phone ?? 'No registrado.',
+    horarios: hours,
+    feriados: c.holidays.map((h) => `${h.date} ${h.name}`),
+    precios: c.sharePrices ? 'Autorizados solo los que aparecen en cada tratamiento.' : 'NO autorizados: indique que el equipo los confirma.',
+    tratamientos: c.treatments.map((t) => ({ id: t.id, nombre: t.name, minutos: t.durationMin, ...(t.priceCents ? { precio: formatBs(t.priceCents) } : {}) })),
+    informacionAutorizada: c.info || 'Sin información adicional.',
+  }
+}
+
+/** Contexto que se entrega a los agentes. Se arma aqui para que n8n no decida que datos ve el modelo. */
+/** Datos del momento (sin historial ni mensajes nuevos): van al sistema del agente; el historial vive en su memoria. */
+function stateOf(t: Claim, c: Catalog) {
+  return [
+    `Fecha y hora actual en La Paz: ${when(new Date().toISOString())} (hoy es ${todayLaPaz()}).`,
+    `Nombre de perfil de WhatsApp (no verificado): ${t.profileName ?? 'desconocido'}.`,
+    t.patientName ? `Paciente registrado con este número: ${t.patientName}.` : 'Este número no está registrado como paciente.',
+    t.fromAd ? `Llegó desde el anuncio: ${t.fromAd}.` : '',
+    `Etapa comercial: ${t.leadStage}.`,
+    t.appointments.length
+      ? `Citas futuras:\n${t.appointments.map((a) => `- id ${a.id} · ${a.treatment ?? 'consulta'} · ${when(a.startsAt)} · ${a.status}`).join('\n')}`
+      : 'No tiene citas futuras.',
+    t.proposal
+      ? `PROPUESTA PENDIENTE DE CONFIRMAR: ${t.proposal.action} · ${t.proposal.treatment ?? ''} · ${when(t.proposal.startsAt)} · ${t.proposal.patientName ?? ''}.`
+      : 'No hay propuesta pendiente.',
+    `Tratamientos disponibles: ${c.treatments.map((x) => x.name).join(', ') || 'NINGUNO cargado: no se puede agendar, derive al equipo.'}`,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** Contexto completo (para el enrutador): estado + conversación reciente + mensajes nuevos. */
+function brief(t: Claim, c: Catalog) {
+  return [
+    stateOf(t, c),
+    '',
+    'Conversación reciente:',
+    ...t.history.map((h) => `${h.direction === 'in' ? 'Paciente' : 'Asistente'}: ${h.body}`),
+    '',
+    'Mensajes nuevos del paciente (responda a esto):',
+    ...t.pending.map((p) => `Paciente: ${p.body || '[contenido sin texto]'}`),
+  ].join('\n')
+}
+
+async function reply(db: BotDb, messageId: string, text: string | null, agent: string) {
+  const state = await turnState(db, messageId)
+  if (!state) return { send: false as const }
+  try {
+    const replyMessageId = (await db.rpc('bot_finish_turn', { p_message: messageId, p_text: text, p_agent: agent })) as string | null
+    if (!text || !replyMessageId) return { send: false as const }
+    return { send: true as const, text, replyMessageId, to: state.phone, from: state.businessNumber }
+  } catch (e) {
+    // Otra ejecucion o una persona ya cerro este turno: no se envia nada.
+    if (String((e as Error).message).includes('ALREADY_ANSWERED')) return { send: false as const }
+    throw e
+  }
+}
+
+/** Urgencia, reclamo, pedido de persona o baja: texto fijo (o silencio) y, salvo la baja, pasa a una persona. */
+async function escalate(db: BotDb, messageId: string, kind: Escalation, summary: string) {
+  const state = await turnState(db, messageId)
+  if (!state) return { send: false as const }
+  const c = await catalog(db)
+  if (kind === 'opt_out') {
+    await db.rpc('bot_opt_out', { p_conversation: state.conversationId })
+    return reply(db, messageId, MESSAGES.optOut, 'baja')
+  }
+  await db.rpc('bot_handoff', {
+    p_conversation: state.conversationId,
+    p_kind: kind,
+    p_priority: kind === 'emergency' ? 'urgent' : kind === 'complaint' ? 'high' : 'normal',
+    p_summary: summary || state.text,
+  })
+  const text = kind === 'emergency' ? MESSAGES.emergency(c.clinic.phone ?? '') : kind === 'human_request' ? MESSAGES.human : c.ackComplaints ? MESSAGES.complaintAck : null
+  return reply(db, messageId, text, kind)
+}
+
+export const actions = {
+  /** Cuerpo crudo de YCloud; la firma ya se verifico en la ruta. */
+  async inbound(db: BotDb, body: unknown) {
+    const m = parseInbound(body)
+    if (!m) return { action: 'ignore' as const, reason: 'event' }
+    const media = m.kind === 'audio' || m.kind === 'image'
+    const r = (await db.rpc('bot_inbound', {
+      p_phone: m.from, p_name: m.name, p_provider_id: m.providerId, p_kind: m.kind, p_body: m.text, p_ready: !media, p_referral: m.referral, p_business: m.to,
+    })) as { duplicate: boolean; throttled: boolean; conversationId: string; messageId?: string }
+    if (r.duplicate || r.throttled || !r.messageId) return { action: 'ignore' as const, reason: r.throttled ? 'throttled' : 'duplicate' }
+    return { action: 'process' as const, conversationId: r.conversationId, messageId: r.messageId, kind: m.kind, mediaUrl: m.mediaUrl, caption: m.text }
+  },
+
+  async content(db: BotDb, body: unknown) {
+    const p = z.object({ messageId: uuid, kind: z.enum(['audio', 'image']), text: z.string().max(8000).default(''), caption: z.string().max(2000).default('') }).parse(body)
+    const label = p.kind === 'audio' ? 'Audio transcrito' : 'Imagen recibida (descripción no diagnóstica)'
+    const content = `${label}: ${p.text.trim() || 'no se pudo procesar'}${p.caption ? `. Texto adjunto: ${p.caption}` : ''}`
+    await db.rpc('bot_set_content', { p_message: p.messageId, p_body: content })
+    return { ok: true }
+  },
+
+  async turn(db: BotDb, body: unknown) {
+    const p = z.object({ messageId: uuid }).parse(body)
+    const t = (await db.rpc('bot_claim_turn', { p_message: p.messageId })) as Claim
+    if (!t.proceed) return { route: t.retry ? ('wait' as const) : ('stop' as const), reason: t.reason }
+    const text = t.pending.map((x) => x.body ?? '').join('\n')
+    const kind = triage(text)
+    if (kind) {
+      const r = await escalate(db, p.messageId, kind, text)
+      return { route: r.send ? ('send' as const) : ('stop' as const), reason: kind, ...r }
+    }
+    const cat = await catalog(db)
+    return { route: 'agent' as const, conversationId: t.conversationId, messageId: p.messageId, message: text, state: stateOf(t, cat), context: brief(t, cat) }
+  },
+
+  /** El enrutador (modelo) detecto algo que las reglas no. */
+  async escalate(db: BotDb, body: unknown) {
+    const p = turnRef.extend({ kind: z.enum(['emergency', 'complaint', 'human_request']), summary: z.string().max(1000).default('') }).parse(body)
+    return escalate(db, p.messageId, p.kind, p.summary)
+  },
+
+  async catalog(db: BotDb) {
+    return { ok: true, ...describeCatalog(await catalog(db)) }
+  },
+
+  slots(db: BotDb, body: unknown) {
+    const p = z.object({
+      treatment: z.string().min(2), from: optional(z.iso.date()), to: optional(z.iso.date()), part: optional(z.enum(['manana', 'tarde'])),
+    }).parse(body)
+    return tool(async () => {
+      const treatment = await findTreatment(db, p.treatment)
+      const today = todayLaPaz()
+      const from = p.from && p.from > today ? p.from : today
+      const last = addDays(from, 31)
+      const to = p.to && p.to >= from ? (p.to > last ? last : p.to) : addDays(from, 6)
+      const rows = ((await db.rpc('bot_slots', { p_treatment: treatment.id, p_from: from, p_to: to })) ?? []) as { slot_start: string }[]
+      const hour = (iso: string) => Number(localIso(iso).slice(11, 13))
+      const all = rows.map((r) => new Date(r.slot_start).toISOString()).filter((s) => !p.part || (p.part === 'manana' ? hour(s) < 13 : hour(s) >= 13))
+      // Variedad: como mucho 4 por dia, repartidos.
+      const byDay = new Map<string, string[]>()
+      for (const s of all) byDay.set(localDate(s), [...(byDay.get(localDate(s)) ?? []), s])
+      const picked = [...byDay.values()].flatMap((d) => d.filter((_, i) => i % Math.max(1, Math.ceil(d.length / 4)) === 0).slice(0, 4)).slice(0, 12)
+      return { tratamiento: treatment.name, horarios: picked.map((s) => ({ startsAt: localIso(s), texto: when(s) })), nota: picked.length ? 'Ofrezca como máximo tres.' : 'Sin horarios en ese rango: pruebe otras fechas.' }
+    })
+  },
+
+  propose(db: BotDb, body: unknown) {
+    const p = turnRef.extend({
+      action: z.enum(['book', 'reschedule', 'cancel']), treatment: optional(z.string()), startsAt: optional(z.string()),
+      patientName: optional(z.string().max(120)), appointmentId: optional(uuid), note: optional(z.string().max(300)),
+    }).parse(body)
+    return tool(async () => {
+      let start: string | null = null
+      if (p.startsAt) {
+        const iso = /[zZ]|[+-]\d\d:\d\d$/.test(p.startsAt) ? p.startsAt : `${p.startsAt.replace(' ', 'T')}-04:00`
+        if (Number.isNaN(Date.parse(iso))) throw new Error('INVALID_PAYLOAD')
+        start = new Date(iso).toISOString()
+      }
+      const treatment = p.treatment ? await findTreatment(db, p.treatment) : null
+      const r = (await db.rpc('bot_propose', {
+        p_conversation: p.conversationId, p_action: p.action, p_treatment: treatment?.id ?? null, p_starts_at: start,
+        p_patient_name: p.patientName ?? null, p_appointment: p.appointmentId ?? null, p_note: p.note ?? null,
+      })) as { patientName: string | null; treatment: string | null; startsAt: string }
+      return { resumen: { accion: p.action, nombre: r.patientName, servicio: r.treatment, fechaYHora: when(r.startsAt) }, instruccion: 'Muestre este resumen y pregunte si confirma. Todavía NO está hecho.' }
+    })
+  },
+
+  confirm(db: BotDb, body: unknown) {
+    const p = turnRef.parse(body)
+    return tool(async () => {
+      const state = await turnState(db, p.messageId)
+      if (!state || state.conversationId !== p.conversationId) throw new Error('NOT_FOUND')
+      if (!isClearYes(state.text)) throw new Error('NEEDS_CONFIRMATION')
+      const r = (await db.rpc('bot_confirm', { p_conversation: p.conversationId, p_message: p.messageId })) as { action: string; startsAt: string; treatment: string | null; patientName: string | null }
+      const address = (await catalog(db)).clinic.address
+      return { hecho: true, accion: r.action, nombre: r.patientName, servicio: r.treatment, fechaYHora: when(r.startsAt), direccion: r.action === 'cancel' ? undefined : address }
+    })
+  },
+
+  lead(db: BotDb, body: unknown) {
+    const p = turnRef.extend({
+      stage: z.enum(['new', 'interested', 'hot', 'lost']), score: z.coerce.number().int().min(0).max(100),
+      interest: optional(z.string().max(200)), note: optional(z.string().max(500)),
+    }).parse(body)
+    return tool(async () => {
+      await db.rpc('bot_lead', { p_conversation: p.conversationId, p_stage: p.stage, p_score: p.score, p_interest: p.interest ?? null, p_note: p.note ?? null })
+      return { registrado: true }
+    })
+  },
+
+  handoff(db: BotDb, body: unknown) {
+    const p = turnRef.extend({ kind: KIND, summary: z.string().min(1).max(1000) }).parse(body)
+    return tool(async () => {
+      await db.rpc('bot_handoff', { p_conversation: p.conversationId, p_kind: p.kind, p_priority: ['emergency', 'complaint'].includes(p.kind) ? 'high' : 'normal', p_summary: p.summary })
+      return { derivado: true, instruccion: 'Avise brevemente que una persona del equipo continuará. No prometa plazos.' }
+    })
+  },
+
+  /** Ultima barrera antes de enviar lo que escribio un agente. */
+  async reply(db: BotDb, body: unknown) {
+    const p = z.object({ messageId: uuid, text: z.string().trim().min(1).max(4000), agent: z.string().max(40).default('agente') }).parse(body)
+    const state = await turnState(db, p.messageId)
+    if (!state) return { send: false as const }
+    const c = await catalog(db)
+    const allowedAmounts = [...c.treatments.flatMap((t) => (t.priceCents ? [t.priceCents / 100] : [])), ...amountsIn(c.info)]
+    const upcoming = (await db.rpc('bot_appointments', { p_conversation: state.conversationId })) as unknown[]
+    const violation = reviewReply(p.text, { allowedAmounts, executedThisTurn: state.executedThisTurn, pendingProposal: state.pendingProposal, hasAppointments: upcoming.length > 0 })
+    if (!violation) return reply(db, p.messageId, p.text, p.agent)
+    await db.rpc('bot_handoff', {
+      p_conversation: state.conversationId,
+      p_kind: violation === 'false_booking' ? 'appointment' : violation === 'unknown_price' ? 'billing' : 'clinical',
+      p_priority: 'high',
+      p_summary: `Respuesta bloqueada (${violation}). Consulta: ${state.text}`.slice(0, 1000),
+    })
+    return reply(db, p.messageId, MESSAGES.blocked, 'control')
+  },
+
+  /** Algo fallo en n8n (modelo caido, medio ilegible...). */
+  async failure(db: BotDb, body: unknown) {
+    const p = z.object({ messageId: uuid, reason: z.string().max(500).default('Error en el flujo') }).parse(body)
+    const state = await turnState(db, p.messageId)
+    if (!state) return { send: false as const }
+    await db.rpc('bot_handoff', { p_conversation: state.conversationId, p_kind: 'technical', p_priority: 'high', p_summary: `${p.reason}. Consulta: ${state.text}`.slice(0, 1000) })
+    return reply(db, p.messageId, MESSAGES.failure, 'falla')
+  },
+
+  async delivery(db: BotDb, body: unknown) {
+    const p = z.object({ replyMessageId: uuid, status: z.enum(['sent', 'failed']) }).parse(body)
+    await db.rpc('bot_delivery', { p_message: p.replyMessageId, p_status: p.status })
+    return { ok: true }
+  },
+
+  /** Recordatorios y seguimientos que n8n debe enviar. */
+  async jobs(db: BotDb) {
+    type Job = { messageId: string; to: string; from: string | null; name: string | null }
+    const r = (await db.rpc('bot_jobs', {})) as { reminders: (Job & { startsAt: string })[]; followups: (Job & { interest: string | null })[]; stale: number }
+    const first = (n: string | null) => (n ?? '').trim().split(/\s+/)[0] ?? ''
+    const items = []
+    for (const x of r.reminders) {
+      const text = `Hola ${first(x.name)} 👋 Le recordamos su cita en Alquimia Dental el ${when(x.startsAt)}. Si necesita cambiarla, responda este mensaje.`
+      await db.rpc('bot_set_body', { p_message: x.messageId, p_body: text })
+      items.push({ type: 'reminder' as const, replyMessageId: x.messageId, to: x.to, from: x.from, text, templateParams: [first(x.name), when(x.startsAt)] })
+    }
+    for (const x of r.followups) {
+      const text = `Hola${x.name ? ` ${first(x.name)}` : ''} 😊 ¿Le quedó alguna duda${x.interest ? ` sobre ${x.interest}` : ''}? Si gusta, le ayudo a encontrar un horario. Si prefiere no recibir más mensajes, escriba «baja».`
+      await db.rpc('bot_set_body', { p_message: x.messageId, p_body: text })
+      items.push({ type: 'followup' as const, replyMessageId: x.messageId, to: x.to, from: x.from, text, templateParams: [] as string[] })
+    }
+    return { items, stale: r.stale }
+  },
+}
+export type Action = keyof typeof actions
