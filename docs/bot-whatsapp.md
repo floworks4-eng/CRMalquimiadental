@@ -13,12 +13,12 @@ Paciente ─ WhatsApp ─ YCloud ──webhook firmado──▶ n8n ──token�
                                                    │             ├─ Ventas        (objeciones, interés, cierre)
                                                    │             ├─ Información   (saludos y datos oficiales)
                                                    │             └─ Urgencia / Reclamo / Persona → sin modelo
-                                                   └─ YCloud (envío)                         CRM → WhatsApp (equipo)
+                                                   └─ YCloud (envío)                         CRM → Agente (equipo)
 ```
 
 - **n8n orquesta; la plataforma decide.** La agenda es la del CRM (no hay un segundo calendario). n8n no tiene clave de
   la base de datos: solo `BOT_API_TOKEN`, y las funciones `bot_*` no leen historia clínica.
-- **Memoria, interesados, casos y pausas** se guardan en la plataforma y sobreviven a reinicios de n8n.
+- **Memoria, interesados y avisos** se guardan en la plataforma y sobreviven a reinicios de n8n.
 - **Ráfagas (Redis):** cada mensaje deja su id en Redis (`alq:burst:<conversación>`, caduca a los 300 s). Tras 7 s solo
   responde el mensaje que sigue siendo el último, con todo lo recibido junto. Si Redis falla, la plataforma agrupa por
   su cuenta (`bot_claim_turn`). El Redis corre en Dokploy (servicio `redis-alquimia`, red interna, sin puerto público).
@@ -43,9 +43,9 @@ Paciente ─ WhatsApp ─ YCloud ──webhook firmado──▶ n8n ──token�
 | Dos personas piden la misma hora | La segunda recibe «ocupado» y otras opciones | Restricción de la base |
 | Cita para un hijo o familiar | Pasa a recepción | `bot_propose` |
 | Más de dos citas futuras | Pasa a recepción | `bot_propose` |
-| **Reclamo o queja** | **No se contesta.** Caso de prioridad alta, aviso y bot en pausa | Reglas + Enrutador |
-| Urgencia | Mensaje fijo de acudir a emergencias, caso urgente y pausa | Reglas + Enrutador |
-| Pide una persona; pagos, facturas, seguros, recetas, resultados | Aviso fijo, caso y pausa | Reglas, Enrutador, `handoff` |
+| **Reclamo o queja** | **No se contesta.** Caso de prioridad alta y aviso al equipo; el asistente sigue disponible | Reglas + Enrutador |
+| Urgencia | Mensaje fijo de acudir a emergencias, caso urgente y aviso | Reglas + Enrutador |
+| Pide una persona; pagos, facturas, seguros, recetas, resultados | Aviso fijo, caso y aviso al equipo | Reglas, Enrutador, `handoff` |
 | Audio | Se transcribe | n8n |
 | Foto o radiografía | Descripción no diagnóstica | n8n |
 | Sticker, video, documento, ubicación | El agente pide texto o deriva | `parseInbound` |
@@ -66,7 +66,7 @@ Paciente ─ WhatsApp ─ YCloud ──webhook firmado──▶ n8n ──token�
 1. **Base de datos:** aplicar `supabase/migrations/20261204000000_whatsapp_bot.sql` (`supabase db push --linked`).
 2. **Vercel:** variables `BOT_API_TOKEN` (32+ caracteres aleatorios) y `YCLOUD_WEBHOOK_SECRET`; desplegar esta rama.
 3. **CRM:** cargar tratamientos (nombre, duración, precio). Sin ellos se agenda una «Consulta» de 30 minutos
-   (migración `20261208000000_bot_sin_tratamiento.sql`). Completar CRM → WhatsApp →
+   (migración `20261208000000_bot_sin_tratamiento.sql`). Completar CRM → Agente →
    «Información autorizada» y agregar su celular en «Celulares de prueba». Dejar el asistente apagado.
 4. **n8n** (n8n.lumenlabs.lat): ambos flujos ya están importados y **sin publicar**. Falta pegar las contraseñas en las
    credenciales: «Alquimia Bot API» (`Bearer <BOT_API_TOKEN>`), «Redis Alquimia (Dokploy)» (contraseña del servicio en
@@ -84,12 +84,12 @@ Los flujos se generan con `node scripts/build-n8n.mjs`.
 
 Saludo · precio · audio · foto · «quiero una cita» hasta confirmar y verla en Agenda con origen WhatsApp ·
 cambiar de hora después del resumen · cancelar · reclamo (no debe responder) · «quiero hablar con una persona» ·
-urgencia · devolver al asistente desde el CRM · «baja».
+urgencia · descuento cargado en CRM → Agente · apagar y encender el agente · «baja».
 
 ## Límites conocidos
 
-- Las respuestas que el equipo escriba desde YCloud o el teléfono no aparecen en la conversación del CRM. El asistente
-  queda en pausa hasta pulsar «Resolver y volver al asistente» o «Devolver al asistente».
+- El CRM no muestra conversaciones ni pausa chats: CRM → Agente solo enciende o apaga el asistente y define lo que
+  sabe (descuentos, información, precios). Si una persona contesta desde el teléfono, el asistente puede contestar también.
 - El aviso al equipo es la campana del CRM; no se envía WhatsApp ni correo al personal.
 - El triaje por palabras y el enrutador pueden equivocarse: revisar conversaciones las primeras semanas.
 - La memoria vive en Supabase lumenchat, un proyecto distinto del CRM: contiene conversaciones con pacientes.

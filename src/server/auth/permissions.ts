@@ -15,7 +15,6 @@ export const CAPABILITIES = {
   'agenda.read_own': m('all', 'own', 'none'),
   'agenda.manage': m('all', 'own', 'all'),
   'reception.board': m('all', 'none', 'all'),
-  'whatsapp.manage': m('all', 'none', 'all'),
   'encounters.read': m('all', 'own', 'none'),
   'encounters.write': m('all', 'own', 'none'),
   'encounters.finish': m('all', 'own', 'none'),

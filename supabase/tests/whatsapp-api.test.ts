@@ -143,10 +143,10 @@ describe('recorrido', () => {
     expect(saved.rows).toEqual([{ min: 30 }])
   })
 
-  it('un reclamo no se contesta: se delega y el bot calla', async () => {
+  it('un reclamo no se contesta, avisa al equipo y el asistente sigue disponible', async () => {
     const r = await send('+59175000003', 'Quiero hacer un reclamo, me atendieron mal')
     expect(r.turn).toMatchObject({ route: 'stop', reason: 'complaint', send: false })
-    expect((await send('+59175000003', 'sigo esperando')).turn.route).toBe('stop')
+    expect((await send('+59175000003', 'hay espacio el lunes?')).turn.route).toBe('agent')
     const k = await pg.query("select kind, priority from public.wa_cases where conversation_id = $1", [r.conversationId])
     expect(k.rows).toEqual([{ kind: 'complaint', priority: 'high' }])
   })
@@ -155,6 +155,14 @@ describe('recorrido', () => {
     const r = await send('+59175000004', 'no puedo tragar y tengo hinchazón en el cuello')
     expect(r.turn).toMatchObject({ route: 'send', reason: 'emergency' })
     expect('text' in r.turn && r.turn.text).toContain('emergencias')
+  })
+
+  it('el agente conoce los descuentos vigentes y puede repetirlos', async () => {
+    await pg.query("update public.bot_settings set discounts = 'Limpieza con Bs. 100 hasta fin de mes'")
+    const r = await send('+59175000006', 'cuánto cuesta una limpieza')
+    expect('state' in r.turn && r.turn.state).toContain('Limpieza con Bs. 100')
+    const said = await actions.reply(db, { messageId: r.messageId, text: 'Tenemos limpieza con Bs. 100.', agent: 'ventas' })
+    expect('text' in said && said.text).toBe('Tenemos limpieza con Bs. 100.')
   })
 
   it('un fallo del flujo avisa al paciente y deriva', async () => {

@@ -21,6 +21,7 @@ type Catalog = {
   sharePrices: boolean
   ackComplaints: boolean
   info: string
+  discounts: string
   hours: { weekday: number; closed: boolean; opens: string | null; closes: string | null }[]
   holidays: { date: string; name: string }[]
   treatments: Treatment[]
@@ -106,6 +107,7 @@ function describeCatalog(c: Catalog) {
     feriados: c.holidays.map((h) => `${h.date} ${h.name}`),
     precios: c.sharePrices ? 'Autorizados solo los que aparecen en cada tratamiento.' : 'NO autorizados: indique que el equipo los confirma.',
     tratamientos: c.treatments.map((t) => ({ id: t.id, nombre: t.name, minutos: t.durationMin, ...(t.priceCents ? { precio: formatBs(t.priceCents) } : {}) })),
+    descuentos: c.discounts || 'No hay descuentos vigentes.',
     informacionAutorizada: c.info || 'Sin información adicional.',
   }
 }
@@ -119,6 +121,9 @@ function stateOf(t: Claim, c: Catalog) {
     t.patientName ? `Paciente registrado con este número: ${t.patientName}.` : 'Este número no está registrado como paciente.',
     t.fromAd ? `Llegó desde el anuncio: ${t.fromAd}.` : '',
     `Etapa comercial: ${t.leadStage}.`,
+    c.discounts
+      ? `DESCUENTOS VIGENTES (menciónelos si pregunta precio o duda; ofrezca solo estos, sin calcular precios finales ni inventar otros):\n${c.discounts}`
+      : 'No hay descuentos vigentes: no ofrezca ninguno.',
     t.appointments.length
       ? `Citas futuras:\n${t.appointments.map((a) => `- id ${a.id} · ${a.treatment ?? 'consulta'} · ${when(a.startsAt)} · ${a.status}`).join('\n')}`
       : 'No tiene citas futuras.',
@@ -291,7 +296,7 @@ export const actions = {
     const p = turnRef.extend({ kind: KIND, summary: z.string().min(1).max(1000) }).parse(body)
     return tool(async () => {
       await db.rpc('bot_handoff', { p_conversation: p.conversationId, p_kind: p.kind, p_priority: ['emergency', 'complaint'].includes(p.kind) ? 'high' : 'normal', p_summary: p.summary })
-      return { derivado: true, instruccion: 'Avise brevemente que una persona del equipo continuará. No prometa plazos.' }
+      return { derivado: true, instruccion: 'Avise brevemente que ya avisó al equipo. No prometa plazos y siga ayudando con la agenda.' }
     })
   },
 
@@ -301,7 +306,7 @@ export const actions = {
     const state = await turnState(db, p.messageId)
     if (!state) return { send: false as const }
     const c = await catalog(db)
-    const allowedAmounts = [...c.treatments.flatMap((t) => (t.priceCents ? [t.priceCents / 100] : [])), ...amountsIn(c.info)]
+    const allowedAmounts = [...c.treatments.flatMap((t) => (t.priceCents ? [t.priceCents / 100] : [])), ...amountsIn(c.info), ...amountsIn(c.discounts)]
     const upcoming = (await db.rpc('bot_appointments', { p_conversation: state.conversationId })) as unknown[]
     const violation = reviewReply(p.text, { allowedAmounts, executedThisTurn: state.executedThisTurn, pendingProposal: state.pendingProposal, hasAppointments: upcoming.length > 0 })
     if (!violation) return reply(db, p.messageId, p.text, p.agent)

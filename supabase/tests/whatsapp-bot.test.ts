@@ -135,22 +135,21 @@ describe('agenda', () => {
 })
 
 describe('derivacion y seguimiento', () => {
-  it('un reclamo pausa el bot, crea caso, avisa y no vuelve a contestar hasta que el personal lo devuelve', async () => {
+  it('un reclamo crea caso y avisa, sin dejar al asistente en pausa', async () => {
     const m = await inbound('+59173000001', 'quiero poner un reclamo')
     const caso = await call<string>('public.bot_handoff($1, $2, $3, $4)', [m.conversationId, 'complaint', 'high', 'Reclamo'])
+    expect(await call<string>('public.bot_handoff($1, $2, $3, $4)', [m.conversationId, 'complaint', 'high', 'Otra vez'])).toBe(caso)
     await finish(m.messageId, null)
-    const next = await inbound('+59173000001', 'hola??')
-    expect(await claim(next.messageId)).toMatchObject({ proceed: false, reason: 'human' })
-    await as(db, { uid: ID.reception }, (tx) => tx.query('select public.wa_resolve_case($1, true)', [caso]))
-    const after = await inbound('+59173000001', 'gracias')
-    expect((await claim(after.messageId)).pending.map((p) => p.body)).toEqual(['gracias'])
+    expect((await one("select href from public.notifications where title = 'Asistente: RECLAMO' limit 1")).href).toBe('/agente')
+    const next = await inbound('+59173000001', 'hay espacio mañana?')
+    expect((await claim(next.messageId)).pending.map((p) => p.body)).toEqual(['hay espacio mañana?'])
   })
-  it('un mensaje sin respuesta termina en manos de una persona', async () => {
+  it('un mensaje sin respuesta avisa al equipo', async () => {
     const m = await inbound('+59173000002', 'hola')
     await db.query("update public.wa_messages set created_at = now() - interval '10 minutes' where id = $1", [m.messageId])
     const jobs = await call<{ stale: number }>('public.bot_jobs()')
     expect(jobs.stale).toBeGreaterThan(0)
-    expect((await one('select mode from public.wa_conversations where id = $1', [m.conversationId])).mode).toBe('human')
+    expect((await one('select kind from public.wa_cases where conversation_id = $1', [m.conversationId])).kind).toBe('technical')
   })
   it('el catalogo oculta precios hasta que se autoricen', async () => {
     type Cat = { treatments: { priceCents: number | null }[] }
