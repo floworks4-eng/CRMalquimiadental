@@ -7,12 +7,13 @@ const BASE = process.env.BOT_BASE ?? 'https://clinica-alquimia.vercel.app/api/bo
 const YCLOUD = process.env.YCLOUD_URL ?? 'https://api.ycloud.com/v2/whatsapp/messages'
 const VISION = process.env.VISION_URL ?? 'https://api.openai.com/v1/chat/completions'
 const OUT = process.env.N8N_OUT ?? 'n8n'
+const CLINIC_PHONE = process.env.CLINIC_PHONE ?? '+59162485185'
 const CRED = {
   bot: { httpHeaderAuth: { id: 'eeLwsaA2W9f61lYQ', name: 'Alquimia Bot API' } },
   ycloud: { httpHeaderAuth: { id: 'CgnA3RRYH2XYoJrX', name: 'Header Auth account' } }, // credencial que ya usaba el nodo «ycloud»
   openai: { openAiApi: { id: 'yK1cKGEUIdjFjcfA', name: 'OpenAI account' } },
   redis: { redis: { id: '2QE7djqoihlutEef', name: 'Redis Alquimia (Dokploy)' } }, // Redis de Dokploy (misma red que n8n)
-  memory: { postgres: { id: 'CEcI66mU7q1atjBw', name: 'Supabase lumenchat (memoria Alquimia)' } }, // proyecto lumenchat, tabla alquimia_chat_memory
+  memory: { postgres: { id: 'NtImW7jFnpawtMOb', name: 'Supabase lumenchat (memoria Alquimia)' } }, // proyecto lumenchat, tabla alquimia_chat_memory
 }
 const BURST_KEY = "={{ 'alq:burst:' + $('Plataforma · entrada').first().json.conversationId }}"
 const ENTRY = "$('Plataforma · entrada').first().json"
@@ -71,7 +72,12 @@ f.node('Plataforma · entrada', HTTP, 4.2, 220, 400, {
 }, { credentials: CRED.bot, onError: 'continueErrorOutput' })
 f.node('Responder 200', 'n8n-nodes-base.respondToWebhook', 1.1, 440, 340, { respondWith: 'noData', options: { responseCode: 200 } })
 f.node('Responder 500 (YCloud reintenta)', 'n8n-nodes-base.respondToWebhook', 1.1, 440, 560, { respondWith: 'noData', options: { responseCode: 500 } })
-f.link('WhatsApp · Webhook', 'Plataforma · entrada')
+// YCloud entrega al mismo webhook los mensajes de todos los numeros de la cuenta: solo pasa el de la clinica.
+f.node('¿Es el número de la clínica?', 'n8n-nodes-base.if', 2.2, 110, 400, equals('={{ $json.body?.whatsappInboundMessage?.to }}', CLINIC_PHONE))
+f.node('Ignorar otro número', 'n8n-nodes-base.respondToWebhook', 1.1, 220, 640, { respondWith: 'noData', options: { responseCode: 200 } })
+f.link('WhatsApp · Webhook', '¿Es el número de la clínica?')
+f.link('¿Es el número de la clínica?', 'Plataforma · entrada', 0)
+f.link('¿Es el número de la clínica?', 'Ignorar otro número', 1)
 f.link('Plataforma · entrada', 'Responder 200', 0)
 f.link('Plataforma · entrada', 'Responder 500 (YCloud reintenta)', 1)
 
@@ -199,7 +205,7 @@ const PROMPTS = {
   'Agente Agenda': `${COMMON}
 
 TU ESPECIALIDAD: agendar, reprogramar y cancelar.
-1. Averigua servicio y preferencia de día u horario. Si no sabe qué necesita, ofrece una cita de consulta si existe entre los tratamientos.
+1. Si pregunta qué horas hay libres, consulta de inmediato: no hace falta saber el tratamiento. Sin tratamiento (o sin ninguno cargado) es una consulta de 30 minutos; deja ese campo vacío.
 2. Usa consultar_horarios y ofrece como máximo tres opciones reales con día y fecha completos. Si pide otra hora, consulta de nuevo.
 3. Para reservar necesitas nombre y apellido de quien se atiende (si el número ya está registrado, usa ese nombre). Si es para otra persona, deriva (tipo appointment).
 4. Usa proponer_cita (book, reschedule o cancel). Muestra el resumen y pregunta: «¿Confirma que desea reservar esta cita?» (o cambiarla o cancelarla).
@@ -255,8 +261,8 @@ const tool = (name, x, y, action, description, fields, agents, ref = true) => {
 }
 const ALL = ['Agente Agenda', 'Agente Ventas', 'Agente Información']
 tool('consultar_informacion', 3420, 1620, 'catalog', 'Datos oficiales: dirección, teléfono, horarios, feriados, tratamientos, precios autorizados e información de la clínica.', '', ALL, false)
-tool('consultar_horarios', 3420, 660, 'slots', 'Horarios libres reales de la agenda para un tratamiento.',
-  `treatment: ${ai('treatment', 'Nombre exacto del tratamiento')}, from: ${ai('from', 'Fecha inicial AAAA-MM-DD', true)}, to: ${ai('to', 'Fecha final AAAA-MM-DD', true)}, part: ${ai('part', 'manana, tarde o vacio', true)}`,
+tool('consultar_horarios', 3420, 660, 'slots', 'Horarios libres reales de la agenda. El tratamiento es opcional.',
+  `treatment: ${ai('treatment', 'Nombre del tratamiento, o vacio si no se sabe', true)}, from: ${ai('from', 'Fecha inicial AAAA-MM-DD', true)}, to: ${ai('to', 'Fecha final AAAA-MM-DD', true)}, part: ${ai('part', 'manana, tarde o vacio', true)}`,
   ['Agente Agenda', 'Agente Ventas'], false)
 tool('proponer_cita', 3600, 660, 'propose', 'Prepara una reserva, cambio o cancelación para que el paciente la confirme. No ejecuta nada.',
   `action: ${ai('action', 'book, reschedule o cancel')}, treatment: ${ai('treatment', 'Nombre del tratamiento (book)', true)}, startsAt: ${ai('startsAt', 'Valor startsAt devuelto por consultar_horarios', true)}, patientName: ${ai('patientName', 'Nombre y apellido de quien se atiende', true)}, appointmentId: ${ai('appointmentId', 'id de la cita futura (reschedule o cancel)', true)}, note: ${ai('note', 'Motivo breve, sin datos clinicos', true)}`,

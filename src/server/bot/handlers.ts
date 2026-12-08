@@ -83,8 +83,11 @@ const KIND = z.enum(['complaint', 'emergency', 'human_request', 'billing', 'appo
 const catalog = async (db: BotDb) => (await db.rpc('bot_catalog', {})) as Catalog
 const turnState = async (db: BotDb, messageId: string) => (await db.rpc('bot_turn_state', { p_message: messageId })) as TurnState | null
 
-async function findTreatment(db: BotDb, ref: string) {
+/** Sin tratamiento (o sin catalogo cargado) devuelve null: la agenda trata la cita como consulta de 30 minutos. */
+async function findTreatment(db: BotDb, ref: string | undefined) {
+  if (!ref) return null
   const list = (await catalog(db)).treatments
+  if (!list.length) return null
   const wanted = normalizeName(ref)
   const hit = list.find((t) => t.id === ref) ?? list.find((t) => normalizeName(t.name) === wanted)
   const partial = list.filter((t) => normalizeName(t.name).includes(wanted))
@@ -122,7 +125,7 @@ function stateOf(t: Claim, c: Catalog) {
     t.proposal
       ? `PROPUESTA PENDIENTE DE CONFIRMAR: ${t.proposal.action} · ${t.proposal.treatment ?? ''} · ${when(t.proposal.startsAt)} · ${t.proposal.patientName ?? ''}.`
       : 'No hay propuesta pendiente.',
-    `Tratamientos disponibles: ${c.treatments.map((x) => x.name).join(', ') || 'NINGUNO cargado: no se puede agendar, derive al equipo.'}`,
+    `Tratamientos disponibles: ${c.treatments.map((x) => x.name).join(', ') || 'ninguno cargado. Agende igual como consulta de 30 minutos, sin pedir tratamiento.'}`,
   ]
     .filter(Boolean)
     .join('\n')
@@ -221,7 +224,7 @@ export const actions = {
 
   slots(db: BotDb, body: unknown) {
     const p = z.object({
-      treatment: z.string().min(2), from: optional(z.iso.date()), to: optional(z.iso.date()), part: optional(z.enum(['manana', 'tarde'])),
+      treatment: optional(z.string()), from: optional(z.iso.date()), to: optional(z.iso.date()), part: optional(z.enum(['manana', 'tarde'])),
     }).parse(body)
     return tool(async () => {
       const treatment = await findTreatment(db, p.treatment)
@@ -229,14 +232,14 @@ export const actions = {
       const from = p.from && p.from > today ? p.from : today
       const last = addDays(from, 31)
       const to = p.to && p.to >= from ? (p.to > last ? last : p.to) : addDays(from, 6)
-      const rows = ((await db.rpc('bot_slots', { p_treatment: treatment.id, p_from: from, p_to: to })) ?? []) as { slot_start: string }[]
+      const rows = ((await db.rpc('bot_slots', { p_treatment: treatment?.id ?? null, p_from: from, p_to: to })) ?? []) as { slot_start: string }[]
       const hour = (iso: string) => Number(localIso(iso).slice(11, 13))
       const all = rows.map((r) => new Date(r.slot_start).toISOString()).filter((s) => !p.part || (p.part === 'manana' ? hour(s) < 13 : hour(s) >= 13))
       // Variedad: como mucho 4 por dia, repartidos.
       const byDay = new Map<string, string[]>()
       for (const s of all) byDay.set(localDate(s), [...(byDay.get(localDate(s)) ?? []), s])
       const picked = [...byDay.values()].flatMap((d) => d.filter((_, i) => i % Math.max(1, Math.ceil(d.length / 4)) === 0).slice(0, 4)).slice(0, 12)
-      return { tratamiento: treatment.name, horarios: picked.map((s) => ({ startsAt: localIso(s), texto: when(s) })), nota: picked.length ? 'Ofrezca como máximo tres.' : 'Sin horarios en ese rango: pruebe otras fechas.' }
+      return { tratamiento: treatment?.name ?? 'Consulta', horarios: picked.map((s) => ({ startsAt: localIso(s), texto: when(s) })), nota: picked.length ? 'Ofrezca como máximo tres.' : 'Sin horarios en ese rango: pruebe otras fechas.' }
     })
   },
 
@@ -252,12 +255,12 @@ export const actions = {
         if (Number.isNaN(Date.parse(iso))) throw new Error('INVALID_PAYLOAD')
         start = new Date(iso).toISOString()
       }
-      const treatment = p.treatment ? await findTreatment(db, p.treatment) : null
+      const treatment = await findTreatment(db, p.treatment)
       const r = (await db.rpc('bot_propose', {
         p_conversation: p.conversationId, p_action: p.action, p_treatment: treatment?.id ?? null, p_starts_at: start,
         p_patient_name: p.patientName ?? null, p_appointment: p.appointmentId ?? null, p_note: p.note ?? null,
       })) as { patientName: string | null; treatment: string | null; startsAt: string }
-      return { resumen: { accion: p.action, nombre: r.patientName, servicio: r.treatment, fechaYHora: when(r.startsAt) }, instruccion: 'Muestre este resumen y pregunte si confirma. Todavía NO está hecho.' }
+      return { resumen: { accion: p.action, nombre: r.patientName, servicio: r.treatment ?? 'Consulta', fechaYHora: when(r.startsAt) }, instruccion: 'Muestre este resumen y pregunte si confirma. Todavía NO está hecho.' }
     })
   },
 
@@ -269,7 +272,7 @@ export const actions = {
       if (!isClearYes(state.text)) throw new Error('NEEDS_CONFIRMATION')
       const r = (await db.rpc('bot_confirm', { p_conversation: p.conversationId, p_message: p.messageId })) as { action: string; startsAt: string; treatment: string | null; patientName: string | null }
       const address = (await catalog(db)).clinic.address
-      return { hecho: true, accion: r.action, nombre: r.patientName, servicio: r.treatment, fechaYHora: when(r.startsAt), direccion: r.action === 'cancel' ? undefined : address }
+      return { hecho: true, accion: r.action, nombre: r.patientName, servicio: r.treatment ?? 'Consulta', fechaYHora: when(r.startsAt), direccion: r.action === 'cancel' ? undefined : address }
     })
   },
 

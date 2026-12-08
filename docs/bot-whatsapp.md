@@ -23,7 +23,8 @@ Paciente ─ WhatsApp ─ YCloud ──webhook firmado──▶ n8n ──token�
   responde el mensaje que sigue siendo el último, con todo lo recibido junto. Si Redis falla, la plataforma agrupa por
   su cuenta (`bot_claim_turn`). El Redis corre en Dokploy (servicio `redis-alquimia`, red interna, sin puerto público).
 - **Memoria de los agentes (Supabase lumenchat):** los tres agentes comparten una memoria de las últimas 12 interacciones
-  en la tabla `alquimia_chat_memory` del proyecto lumenchat (RLS activo, sin acceso desde la API pública; la tabla
+  en la tabla `alquimia.alquimia_chat_memory` del proyecto lumenchat (esquema fuera de la API pública, RLS activo;
+  n8n entra con el usuario `alquimia_memory`, que solo accede a ese esquema; la tabla
   `n8n_chat_histories` de otros agentes no se toca). El estado del momento (citas, propuesta pendiente, tratamientos) llega
   aparte, en el mensaje de sistema. Función `alquimia_chat_memory_purge()` borra lo de más de 90 días; hay que ejecutarla
   a mano o programarla.
@@ -64,12 +65,13 @@ Paciente ─ WhatsApp ─ YCloud ──webhook firmado──▶ n8n ──token�
 
 1. **Base de datos:** aplicar `supabase/migrations/20261204000000_whatsapp_bot.sql` (`supabase db push --linked`).
 2. **Vercel:** variables `BOT_API_TOKEN` (32+ caracteres aleatorios) y `YCLOUD_WEBHOOK_SECRET`; desplegar esta rama.
-3. **CRM:** cargar tratamientos (nombre, duración, precio). Sin ellos no hay horarios. Completar CRM → WhatsApp →
+3. **CRM:** cargar tratamientos (nombre, duración, precio). Sin ellos se agenda una «Consulta» de 30 minutos
+   (migración `20261208000000_bot_sin_tratamiento.sql`). Completar CRM → WhatsApp →
    «Información autorizada» y agregar su celular en «Celulares de prueba». Dejar el asistente apagado.
 4. **n8n** (n8n.lumenlabs.lat): ambos flujos ya están importados y **sin publicar**. Falta pegar las contraseñas en las
    credenciales: «Alquimia Bot API» (`Bearer <BOT_API_TOKEN>`), «Redis Alquimia (Dokploy)» (contraseña del servicio en
-   Dokploy) y «Supabase lumenchat (memoria Alquimia)» (contraseña de la base de datos; si la prueba falla por
-   «self-signed certificate», activar «Ignore SSL Issues»). Comprobar que «Header Auth account» envíe `X-API-Key` y
+   Dokploy) y «Supabase lumenchat (memoria Alquimia)» (contraseña del usuario `alquimia_memory`, con el
+   certificado de Supabase en «CA Certificate»). Comprobar que «Header Auth account» envíe `X-API-Key` y
    publicar cuando la plataforma esté desplegada.
 5. **YCloud:** webhook a la URL de producción del nodo «WhatsApp · Webhook», evento `whatsapp.inbound_message.received`.
    Desactivar el flujo anterior.

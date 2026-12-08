@@ -125,6 +125,24 @@ describe('recorrido', () => {
     expect('text' in done && done.text).toBe('Su cita quedó agendada.')
   })
 
+  it('muestra la agenda y reserva sin tratamiento: consulta de 30 minutos', async () => {
+    const first = await send('+59175000009', 'a qué hora tiene libre')
+    const ref = { conversationId: first.conversationId, messageId: first.messageId }
+    const slots = await actions.slots(db, { treatment: '', from: monday, to: monday })
+    if (!slots.ok) throw new Error(slots.error)
+    expect(slots.tratamiento).toBe('Consulta')
+    const startsAt = slots.horarios[0].startsAt
+    expect(await actions.propose(db, { ...ref, action: 'book', startsAt, patientName: 'Rosa Choque' })).toMatchObject({ ok: true })
+    await actions.reply(db, { messageId: first.messageId, text: '¿Confirma?', agent: 'agenda' })
+    const yes = await send('+59175000009', 'sí, confirmo')
+    expect(await actions.confirm(db, { conversationId: yes.conversationId, messageId: yes.messageId })).toMatchObject({ ok: true, servicio: 'Consulta' })
+    const saved = await pg.query<{ min: number }>(
+      'select (extract(epoch from ends_at - starts_at) / 60)::int as min from public.appointments where starts_at = $1 and treatment_id is null',
+      [startsAt],
+    )
+    expect(saved.rows).toEqual([{ min: 30 }])
+  })
+
   it('un reclamo no se contesta: se delega y el bot calla', async () => {
     const r = await send('+59175000003', 'Quiero hacer un reclamo, me atendieron mal')
     expect(r.turn).toMatchObject({ route: 'stop', reason: 'complaint', send: false })
