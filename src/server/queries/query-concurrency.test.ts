@@ -152,7 +152,7 @@ function makeClient() {
     const handler = handlers.get(table)
     return handler ? handler(q) : ok(table in defaults ? defaults[table] : [], 1)
   }))
-  return { from, storage: { from: bucket }, started, handlers, signed, individual, defaults }
+  return { from, rpc: vi.fn(async () => ok(null)), storage: { from: bucket }, started, handlers, signed, individual, defaults }
 }
 let db: ReturnType<typeof makeClient>
 function render<T>(fn: () => T, s: Session | null = session(), client = db) {
@@ -174,6 +174,24 @@ beforeEach(() => {
   db = makeClient()
   mocks.session.mockImplementation(async () => requests.getStore()?.session ?? null)
   mocks.client.mockImplementation(async () => requests.getStore()?.client ?? db)
+})
+
+it('uses the canonical projection in both views while retaining historical findings', async () => {
+  db.handlers.set('encounters', q => ok(q.operations.some(([op]) => op === 'maybeSingle') ? encounter : []))
+  db.rpc.mockResolvedValue(ok([
+    { tooth: 11, state: { kind: 'unrecorded', condition: null, surfaces: [], notes: null, legacyConflict: false } },
+    { tooth: 16, state: { kind: 'healthy', condition: 'sano', surfaces: [], notes: null, legacyConflict: false } },
+  ]))
+  const [consulta, ficha] = await Promise.all([render(() => getConsulta(appointmentId)), render(() => getPatientClinical(patientId))])
+  expect(consulta?.findings).toHaveLength(1)
+  expect(ficha?.findings).toHaveLength(1)
+  expect(consulta?.currentDental).toMatchObject([{ tooth: 16, condition: 'sano' }])
+  expect(ficha?.currentDental).toMatchObject([{ tooth: 16, condition: 'sano' }])
+  expect(db.rpc).toHaveBeenCalledWith('clinical_dental_projection', { p_patient: patientId })
+})
+it('fails closed when canonical projection cannot be read', async () => {
+  db.rpc.mockResolvedValue({ data: null, error: { message: 'denied' } })
+  await expect(render(() => getConsulta(appointmentId))).rejects.toThrow('estado dental vigente')
 })
 
 describe('dashboard: concurrencia y contratos por rol', () => {

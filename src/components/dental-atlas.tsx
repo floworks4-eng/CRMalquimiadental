@@ -69,7 +69,7 @@ export function DentalAtlas() {
   const marks = useMemo(() => {
     if (!appointmentId) return trialMarks
     const result: Record<number, ToothMark> = {}
-    for (const f of latestDentalFindings(session?.findings ?? [], session?.toothStates)) result[f.tooth] = { condition: f.condition, today: f.encounterId === session?.encounter?.id }
+    for (const f of session?.currentDental ?? latestDentalFindings(session?.findings ?? [], session?.toothStates)) result[f.tooth] = { condition: f.condition, today: f.encounterId === session?.encounter?.id }
     return result
   }, [session, appointmentId, trialMarks])
   const editable = session?.encounter?.status === 'in_progress'
@@ -209,7 +209,7 @@ export function DentalAtlas() {
         selected={selected}
         onSelect={(tooth) => {
           setSelected(tooth)
-          setSurfaces(latestDentalFindings(session?.findings ?? [], session?.toothStates).find((f) => f.tooth === tooth)?.surfaces ?? [])
+          setSurfaces((session?.currentDental ?? latestDentalFindings(session?.findings ?? [], session?.toothStates)).find((f) => f.tooth === tooth)?.surfaces ?? [])
         }}
         dentition={dentition}
         onDentitionChange={setDentition}

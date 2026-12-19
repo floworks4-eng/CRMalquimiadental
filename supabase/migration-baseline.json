@@ -111,5 +111,43 @@
       "version": "20261118043919",
       "name": "clinical_assessment_record"
     }
+  ],
+  "developmentMigrations": [
+    {
+      "version": "20261125003653",
+      "name": "patient_initial_intake_schema"
+    },
+    {
+      "version": "20261125010749",
+      "name": "patient_intake_operations"
+    },
+    {
+      "version": "20261203220032",
+      "name": "clinical_observation_batches"
+    },
+    {
+      "version": "20261203230000",
+      "name": "unified_financial_finish"
+    },
+    {
+      "version": "20261203233000",
+      "name": "guard_legacy_financial_finish"
+    },
+    {
+      "version": "20261204000000",
+      "name": "unified_care_start"
+    },
+    {
+      "version": "20261204010000",
+      "name": "start_review_provenance"
+    },
+    {
+      "version": "20261204020000",
+      "name": "guard_legacy_clinical_writes"
+    },
+    {
+      "version": "20261204030000",
+      "name": "dental_projection_read"
+    }
   ]
 }

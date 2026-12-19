@@ -1,5 +1,7 @@
 # Operación (runbooks)
 
+> Para el desarrollo del formulario, seguir [el plan vigente](plan-formulario-paciente.md), [la base SQL aislada](desarrollo-base-datos.md) y [los contratos aprobados](contratos-formulario-paciente.md). Las tareas 3–4 autorizan únicamente estructura, operaciones y pruebas locales; los comandos de despliegue de este runbook no constituyen autorización para aplicarlos. El historial de migraciones ya usa versiones temporales además de las numeradas: crear nuevas migraciones con la CLI y nunca editar las aplicadas.
+
 Guías cortas para quien mantenga el sistema. Proyecto de Supabase: **CRMdoc** (`hjebrcdkkvysmqcyvcpb`).
 
 ## 1. Puesta en marcha (una sola vez)

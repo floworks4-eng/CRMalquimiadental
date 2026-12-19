@@ -11,6 +11,13 @@ beforeEach(() => {
 })
 
 describe('Proxy sin trabajo de sesión para recursos públicos', () => {
+  it.each(['/api/public/intake/context', '/api/public/intake/submit'])('abre únicamente POST exacto de %s', async path => {
+    expect((await proxy(new NextRequest(`http://localhost${path}`, { method: 'POST' }))).status).toBe(200)
+    expect(mocks.update).not.toHaveBeenCalled()
+    mocks.update.mockResolvedValue({ claims: null, response: () => NextResponse.next() })
+    expect((await proxy(new NextRequest(`http://localhost${path}`))).status).toBe(307)
+    expect((await proxy(new NextRequest(`http://localhost${path}/unexpected`, { method: 'POST' }))).status).toBe(307)
+  })
   it.each(['/preview/dental', '/models/ATTRIBUTION.md', '/models/manifest.json', '/api/health'])(
     'no inicia autenticación innecesaria en %s',
     async (path) => {

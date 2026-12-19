@@ -48,6 +48,20 @@ it('finishes the visible encounter for the active clinic and refreshes the workf
   }
 })
 
+it('uses the unified financial close when the database requires the new circuit', async () => {
+  const data = { encounterId: 'encounter', invoiceId: null, totalCents: 0, pendingSupplyCount: 0 }
+  mock.rpc.mockResolvedValueOnce({ error: { message: 'UNIFIED_FINISH_REQUIRED' } }).mockResolvedValueOnce({ data, error: null })
+  expect(await finishCare(input)).toEqual({ ok: true, data })
+  expect(mock.rpc).toHaveBeenNthCalledWith(2, 'finish_care_financial', {
+    p_encounter: 'encounter', p_key: input.idempotencyKey, p_method: null, p_amount: 0, p_discount: 0, p_reason: null, p_reference: null,
+  })
+})
+it('does not report success if the unified circuit becomes unavailable during a switch', async () => {
+  mock.rpc.mockResolvedValueOnce({ error: { message: 'UNIFIED_FINISH_REQUIRED' } }).mockResolvedValueOnce({ error: { message: 'OBS_DISABLED', code: 'P0001' } })
+  expect(await finishCare(input)).toMatchObject({ ok: false })
+  expect(revalidatePath).not.toHaveBeenCalled()
+})
+
 it('returns NOT_FOUND when the session cannot see an encounter, and a validation error for an empty evaluation', async () => {
   mock.maybeSingle.mockResolvedValueOnce({ data: null })
   expect(await finishCare(input)).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } })

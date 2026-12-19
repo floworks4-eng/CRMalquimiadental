@@ -51,6 +51,17 @@ export async function toothStatesOf(supabase: Supabase, patientId: string): Prom
     .map((f) => ({ tooth: f.tooth_fdi, condition: f.condition, surfaces: f.surfaces, encounterId: '', recordedAt: f.updated_at, notes: f.notes ?? null }))
 }
 
+export async function currentDentalOf(supabase: Supabase, patientId: string): Promise<Finding[] | null> {
+  const { data, error } = await supabase.rpc('clinical_dental_projection', { p_patient: patientId })
+  if (error) throw new Error('No pudimos cargar el estado dental vigente.')
+  if (data === null) return null
+  if (!Array.isArray(data)) throw new Error('No pudimos cargar el estado dental vigente.')
+  const entries = data as { tooth: number; state: { kind: string; condition: ToothCondition | null; surfaces: string[]; notes: string | null; legacyConflict: boolean } }[]
+  if (entries.some(e => e.state.legacyConflict)) throw new Error('El estado dental requiere conciliación antes de mostrarse.')
+  return entries.filter(e => e.state.kind !== 'unrecorded' && e.state.condition !== null)
+    .map(e => ({ tooth: e.tooth, condition: e.state.condition!, surfaces: e.state.surfaces, notes: e.state.notes, encounterId: '', recordedAt: '' }))
+}
+
 type AuditState = { tooth_fdi: number; condition: ToothCondition; surfaces: string[] }
 const auditSnapshot = (value: AuditState | null): DentalStateSnapshot | null => value
   ? { tooth: value.tooth_fdi, condition: value.condition, surfaces: value.surfaces } : null
@@ -109,6 +120,7 @@ export type ConsultaData = {
   encounter: EncounterView | null
   findings: Finding[]
   toothStates: Finding[]
+  currentDental?: Finding[] | null
   plan: PlanItem[]
   treatments: TreatmentOption[]
   supplies: SupplyNeed[]
@@ -126,14 +138,15 @@ export const getConsulta = cache(async (appointmentId: string): Promise<Consulta
     const [appointment] = await appointmentCards(supabase, (q) => q.eq('id', appointmentId))
     if (!appointment?.patient) return null
     const patientId = appointment.patient.id
-    const [{ data: p }, anamnesis, findings, toothStates, plan] = await Promise.all([
+    const [{ data: p }, anamnesis, findings, toothStates, currentDental, plan] = await Promise.all([
       supabase.from('patients').select('id, full_name, birth_date, phone_e164').eq('id', patientId).maybeSingle(),
       getCurrentAnamnesis(patientId),
       findingsOf(supabase, patientId),
       toothStatesOf(supabase, patientId),
+      currentDentalOf(supabase, patientId),
       planOf(supabase, patientId),
     ])
-    return p ? { appointment, p, anamnesis, findings, toothStates, plan } : null
+    return p ? { appointment, p, anamnesis, findings, toothStates, currentDental, plan } : null
   }
   // El encuentro y el catálogo no necesitan el patientId resuelto por la cita.
   const [patientResult, encounterResult, treatmentResult] = await Promise.allSettled([
@@ -148,7 +161,7 @@ export const getConsulta = cache(async (appointmentId: string): Promise<Consulta
   if (treatmentResult.status === 'rejected') throw treatmentResult.reason
   const { data: e } = encounterResult.value
   const treatments = treatmentResult.value
-  const { appointment, p, anamnesis, findings, toothStates, plan } = patientData
+  const { appointment, p, anamnesis, findings, toothStates, currentDental, plan } = patientData
   const enc = e as { id: string; status: EncounterView['status']; chief_complaint: string | null; notes: string | null; started_at: string; finished_at: string | null } | null
   const encounter: EncounterView | null = enc
     ? { id: enc.id, status: enc.status, chiefComplaint: enc.chief_complaint, notes: enc.notes, startedAt: enc.started_at, finishedAt: enc.finished_at }
@@ -193,7 +206,7 @@ export const getConsulta = cache(async (appointmentId: string): Promise<Consulta
   return {
     appointment,
     patient: { id: pr.id, fullName: pr.full_name, birthDate: pr.birth_date, phone: pr.phone_e164 },
-    anamnesis, encounter, findings, toothStates,
+    anamnesis, encounter, findings, toothStates, currentDental,
     // Lo pendiente del paciente + lo que se hizo en esta atencion.
     plan: plan.filter((i) => i.status !== 'done' || (encounter && i.completedEncounterId === encounter.id)),
     treatments, supplies, invoice, addenda,
@@ -213,6 +226,7 @@ export type PatientFile = { id: string; kind: 'photo' | 'document'; mime: string
 export type PatientClinical = {
   anamnesis: AnamnesisView | null; findings: Finding[]; toothStates: Finding[]; pending: PlanItem[]; history: EncounterHistoryItem[]
   toothStateHistory: DentalStateEvent[]; toothStateHistoryAvailable: boolean
+  currentDental?: Finding[] | null
   notes: ClinicalNote[]; anamnesisVersions: AnamnesisVersion[]; files: PatientFile[]
 }
 
@@ -243,10 +257,11 @@ export const getPatientClinical = cache(async (patientId: string): Promise<Patie
     }))
     return signedBatches.flat()
   }
-  const [anamnesis, findings, toothStates, toothStateHistory, plan, { data: enc }, { data: notes }, { data: versions }, filesWithUrls] = await Promise.all([
+  const [anamnesis, findings, toothStates, currentDental, toothStateHistory, plan, { data: enc }, { data: notes }, { data: versions }, filesWithUrls] = await Promise.all([
     getCurrentAnamnesis(patientId),
     findingsOf(supabase, patientId),
     toothStatesOf(supabase, patientId),
+    currentDentalOf(supabase, patientId),
     toothStateHistoryAvailable ? toothStateHistoryOf(supabase, patientId) : Promise.resolve([]),
     planOf(supabase, patientId),
     supabase.from('encounters')
@@ -287,7 +302,7 @@ export const getPatientClinical = cache(async (patientId: string): Promise<Patie
   })
   const clean = (l: string[] | null, none: string) => (l ?? []).filter((x) => x !== none)
   return {
-    anamnesis, findings, toothStates, toothStateHistory, toothStateHistoryAvailable, pending: plan.filter((i) => i.status !== 'done'), history,
+    anamnesis, findings, toothStates, currentDental, toothStateHistory, toothStateHistoryAvailable, pending: plan.filter((i) => i.status !== 'done'), history,
     notes: ((notes ?? []) as unknown as { id: string; noted_on: string; body: string; source: 'staff' | 'import'; created_at: string; author: { full_name: string } | null }[])
       .map((n) => ({ id: n.id, notedOn: n.noted_on, body: n.body, source: n.source, createdAt: n.created_at, author: n.author?.full_name ?? '—' })),
     anamnesisVersions: ((versions ?? []) as unknown as {

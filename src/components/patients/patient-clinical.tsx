@@ -39,17 +39,17 @@ export function PatientClinicalView({
 
   const handleSelectTooth = (n: number | undefined) => {
     setSelected(n)
-    setSurfaces(latestDentalFindings(data.findings, data.toothStates).find((f) => f.tooth === n)?.surfaces ?? [])
+    setSurfaces((data.currentDental ?? latestDentalFindings(data.findings, data.toothStates)).find((f) => f.tooth === n)?.surfaces ?? [])
     if (n !== undefined) {
       setDentition(dentitionForTooth(n))
     }
   }
   const marks = useMemo(() => {
     const m: Record<number, ToothMark> = {}
-    for (const f of latestDentalFindings(data.findings, data.toothStates))
+    for (const f of data.currentDental ?? latestDentalFindings(data.findings, data.toothStates))
       m[f.tooth] = { condition: f.condition, today: f.encounterId === '' }
     return m
-  }, [data.findings, data.toothStates])
+  }, [data.findings, data.toothStates, data.currentDental])
   const toothHistory = selected ? dentalToothHistory(data.findings, data.toothStates, data.toothStateHistory, selected) : []
   const saveTooth = async (tooth: number, condition: ToothCondition) => {
     const result = await savePatientToothState({ patientId, tooth, condition, surfaces })

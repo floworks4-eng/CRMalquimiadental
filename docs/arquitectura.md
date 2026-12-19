@@ -1,5 +1,9 @@
 # Arquitectura (Fase 1)
 
+Actualización 03/12/2026: [tarea 5](tarea-5-evolucion-dental.md) agrega recibos, eventos dentales por sesión y proyección vigente, con guardado atómico y resolución SQL de editores. Está autorizada únicamente en desarrollo local y permanece desactivada. La integración con rutas antiguas, orden de bloqueos y consumidores corresponde a tarea 6, todavía pendiente de autorización. Las referencias del 24/11 siguientes conservan el estado histórico de las entregas anteriores.
+
+> Estado vigente al 24/11/2026: las secciones de sprints conservan la evolución histórica. El odontograma 3D y el diario de sesiones se incorporaron posteriormente (ver [historial por sesiones](historial-por-sesiones.md)). La [especificación](contratos-formulario-paciente.md) incorpora D01–D08, P01 y P07 aprobadas; la [tarea 3](tarea-3-estructura-formulario.md) entrega SQL y la [tarea 4](tarea-4-recepcion-segura.md) operaciones de preparación/recepción/espera exclusivamente locales. No hay interfaz pública ni autorización de despliegue o de edición clínica nueva.
+
 Resumen operativo. El detalle y los criterios de aceptación están en [`fase1-brief.md`](fase1-brief.md) (secciones 4, 5 y 8).
 
 ## Ramas y entornos

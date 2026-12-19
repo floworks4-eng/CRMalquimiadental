@@ -1,5 +1,7 @@
 # Seguridad
 
+> El sistema interno conserva sus rutas privadas. La [tarea 4](tarea-4-recepcion-segura.md) implementa únicamente operaciones de preparación/recepción y espera en local: dos POST públicos exactos, credencial en header y ningún acceso anónimo directo a tablas/RPC. No hay interfaces de pacientes ni lectura pública clínica. La funcionalidad está desactivada por defecto y bloqueada fuera de loopback; no publicar antes de validaciones y protección contra abuso.
+
 Reglas del brief ([`fase1-brief.md`](fase1-brief.md), secciones 0.1 y 6), ajustadas a las decisiones de la clínica del 24/10/2026.
 
 1. **Solo personal.** No hay ninguna página para pacientes. Todo el sitio exige sesión; sin sesión, todo lleva a `/login`.

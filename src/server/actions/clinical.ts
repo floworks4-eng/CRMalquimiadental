@@ -135,7 +135,7 @@ export async function removePlanItem(id: string): Promise<ActionResult> {
   return ok(undefined)
 }
 
-export type FinishResult = { invoiceId: string; number: string; totalCents: number; paidCents: number; balanceCents: number }
+export type FinishResult = { invoiceId: string | null; number: string | null; totalCents: number; paidCents: number; balanceCents: number }
 export type Shortage = { item: string; unit: string; need: number; available: number }
 
 /** Cierre atomico (factura, pago, stock, cita). Si faltan insumos devuelve STOCK_SHORTAGE con la lista. */
@@ -145,9 +145,8 @@ export async function finishEncounter(input: unknown): Promise<ActionResult<Fini
   await requireCapability('encounters.finish')
   const d = p.data
   if (d.amountCents > 0 && !d.method) return fail('VALIDATION', 'Elige el método de pago.', { method: 'Elige el método de pago.' })
-  const { data, error } = await (
-    await createClient()
-  ).rpc('finish_encounter', {
+  const db = await createClient()
+  const { data, error } = await db.rpc('finish_encounter', {
     p_encounter: d.encounterId,
     p_idempotency_key: d.idempotencyKey,
     p_payment_method: d.amountCents > 0 ? d.method : null,
@@ -156,6 +155,16 @@ export async function finishEncounter(input: unknown): Promise<ActionResult<Fini
     p_discount_reason: d.discountReason ?? null,
     p_reference: d.reference ?? null,
   })
+  if (error?.message === 'UNIFIED_FINISH_REQUIRED') {
+    const unified = await db.rpc('finish_care_financial', {
+      p_encounter: d.encounterId, p_key: d.idempotencyKey, p_method: d.amountCents > 0 ? d.method : null,
+      p_amount: d.amountCents, p_discount: d.discountCents, p_reason: d.discountReason ?? null, p_reference: d.reference ?? null,
+    })
+    if (unified.error) return rpcError(unified.error.message, unified.error.code, unified.error.details)
+    const r = unified.data as { invoiceId: string | null; invoiceNumber: string | null; totalCents: number; paidCents: number; balanceCents: number }
+    revalidatePath('/consulta'); revalidatePath('/caja'); revalidatePath('/inventario'); revalidatePath('/agenda')
+    return ok({ invoiceId: r.invoiceId, number: r.invoiceNumber, totalCents: r.totalCents, paidCents: r.paidCents, balanceCents: r.balanceCents })
+  }
   if (error) {
     if (error.message === 'STOCK_SHORTAGE') {
       let list: Shortage[] = []

@@ -141,9 +141,9 @@ function InProgress({ data, pending, run }: { data: ConsultaData; pending: boole
   // Último hallazgo por pieza (historia + hoy).
   const marks = useMemo(() => {
     const m: Record<number, ToothMark> = {}
-    for (const f of latestDentalFindings(data.findings, data.toothStates)) m[f.tooth] = { condition: f.condition, today: f.encounterId === e.id }
+    for (const f of data.currentDental ?? latestDentalFindings(data.findings, data.toothStates)) m[f.tooth] = { condition: f.condition, today: f.encounterId === e.id }
     return m
-  }, [data.findings, data.toothStates, e.id])
+  }, [data.findings, data.toothStates, data.currentDental, e.id])
   const toothHistory = selected ? data.findings.filter((f) => f.tooth === selected) : []
   const today = data.plan.filter((i) => i.status === 'in_progress')
   const later = data.plan.filter((i) => i.status === 'planned' || i.status === 'accepted')
@@ -167,7 +167,7 @@ function InProgress({ data, pending, run }: { data: ConsultaData; pending: boole
 
   const handleSelectTooth = (n: number | undefined) => {
     setSelected(n)
-    setSurfaces(n ? (latestDentalFindings(data.findings, data.toothStates).find((f) => f.tooth === n)?.surfaces ?? []) : [])
+    setSurfaces(n ? ((data.currentDental ?? latestDentalFindings(data.findings, data.toothStates)).find((f) => f.tooth === n)?.surfaces ?? []) : [])
     if (n !== undefined) {
       setDentition(dentitionForTooth(n))
     }
@@ -478,7 +478,7 @@ function FinishBody({ data, onClose }: { data: ConsultaData; onClose: () => void
         <CheckCircle2 size={56} className="mx-auto text-ok" aria-hidden />
         <p className="title-gold mt-3 text-2xl">Atención finalizada</p>
         <p className="mt-1 text-sm text-muted">
-          Factura <span className="num text-bone">{result.number}</span>
+          {result.number ? <>Factura <span className="num text-bone">{result.number}</span></> : 'Sin factura'}
         </p>
         <dl className="mt-5 grid grid-cols-3 gap-2 text-left">
           <div className="glass p-3">

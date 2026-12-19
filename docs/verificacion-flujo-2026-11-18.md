@@ -1,5 +1,7 @@
 # Verificación del flujo existente — fase 2
 
+> Informe histórico. Actualización del 24/11/2026: la tarea 1 concilió las 27 migraciones y publicó la rama en `6ebc3d4`; las diferencias de historial indicadas abajo quedaron resueltas. El flujo aprobado exige cita y paciente existente, QR por solicitud y preparación separada del inicio clínico. Véanse [el plan vigente](plan-formulario-paciente.md) y [los contratos de tarea 2 para revisión](contratos-formulario-paciente.md).
+
 Referencia: `36984103a9a0138a685b7282e4c6432e5955e2e7`. Revisión del 18/11/2026.
 Alcance: lectura de código, migraciones, metadatos del proyecto CRMdoc y pruebas locales con datos ficticios. No se modificaron datos clínicos, funciones ni políticas remotas. No se realizó una prueba manual autenticada en un teléfono real ni una auditoría exhaustiva.
 
@@ -44,7 +46,7 @@ El diario conserva la sesión seleccionada al refrescar (`setSelected` mantiene 
 
 ### 5. Entrada del paciente y odontólogo responsable — decisión necesaria
 
-El circuito de atención usa una cita existente (`encounters.appointment_id` obligatorio). El formulario público no creará por sí solo esa cita ni una asignación profesional. Definir atención sin cita previa y asignación autorizada antes de iniciar.
+El circuito de atención usa una cita existente (`encounters.appointment_id` obligatorio). Aclaración posterior aprobada: siempre hay cita y paciente mínimo existente; no se implementará atención sin cita. La solicitud QR toma del servidor la cita, paciente y profesional, sin permitir al visitante elegirlos.
 
 El acceso clínico es por paciente: odontólogo primario o con alguna cita/encuentro del paciente. Inicio/cierre exige profesional de esa atención o administrador; escribir en el diario y cerrar manualmente sesiones usa el permiso clínico del paciente, no pertenencia exclusiva a esa sesión. Confirmar si la colaboración entre odontólogos del mismo paciente es la regla deseada.
 
@@ -72,4 +74,4 @@ Referencias de remediación del asesor:
 
 Resultado: **9 archivos de pruebas y 89 pruebas aprobadas**, en 70,96 segundos. Se cubrieron flujo de atención, diario, edición dental, RLS, evaluaciones, acciones del servidor, tablero, compositor y reglas de estado dental. El primer intento tuvo fallos de preparación de bases; el segundo limitó a un trabajador y amplió el tiempo de hooks a 60 segundos sin cambiar la configuración del proyecto. No se añadieron pruebas nuevas: los hallazgos de integración anteriores provienen de lectura del código y metadatos y no todos están cubiertos por estas suites.
 
-Antes de implementar: acordar con el Doc/Leo el circuito único, asociación odontólogo/paciente/cita, sesión activa, historial dental y actualización de antecedentes. Después cerrar campos y diseñar migraciones compatibles en desarrollo. No implementar otro módulo independiente de historial.
+Antes de implementar: revisar con el usuario/Doc/Leo [los contratos de tarea 2](contratos-formulario-paciente.md), especialmente colaboración, sesión activa, evolución dental y actualización de antecedentes. La asociación parte de cita y paciente existentes y los campos ya fueron aprobados; quedan ambigüedades de redacción y obligatoriedad. Las migraciones requieren autorización de la tarea 3. No implementar otro módulo independiente de historial.

@@ -121,3 +121,12 @@ it('shows newer patient-chart state in Consulta and preserves its surfaces when 
   fireEvent.click(within(screen.getByRole('dialog', { name: 'Estado del diente' })).getByRole('button', { name: 'Caries' }))
   await waitFor(() => expect(actions.add).toHaveBeenCalledWith({ patientId: 'patient', encounterId: 'encounter', tooth: 16, condition: 'caries', surfaces: ['O'] }))
 })
+it('does not restore a historical mark when the canonical projection is empty', () => {
+  render(<ConsultaView data={{ ...data, currentDental: [] }} />)
+  expect(screen.queryByRole('button', { name: /pieza 16: Corona/ })).toBeNull()
+  expect(screen.getByRole('button', { name: /pieza 16:/ })).toBeTruthy()
+})
+it('shows healthy as an explicit current state when a historical mark exists', () => {
+  render(<ConsultaView data={{ ...data, currentDental: [{ tooth: 16, condition: 'sano', surfaces: [], encounterId: '', recordedAt: '', notes: null }] }} />)
+  expect(screen.getByRole('button', { name: /pieza 16: Sano/ })).toBeTruthy()
+})
