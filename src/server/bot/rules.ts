@@ -97,7 +97,7 @@ export function triage(text: string): Escalation | null {
 export function isClearYes(text: string) {
   const t = normalizeName(text)
   if (/[?¿]|\b(no|pero|mejor|cambi\w*|otr[oa]|espera\w*|todavia|aun|tal vez|quizas?)\b/.test(t)) return false
-  return /👍|✅|\b(si|sip|confirmo|confirmad[oa]|confirmar|dale|ok|okay|oki|de acuerdo|correcto|perfecto|listo|claro|esta bien|por favor)\b/.test(t)
+  return /👍|✅|\b(si|sip|confirmo|confirme|confirmad[oa]|confirmar|agende|agendeme|reserve|dale|ok|okay|oki|de acuerdo|correcto|perfecto|listo|claro|esta bien|por favor)\b/.test(t)
 }
 
 /* ───────── Control de la respuesta antes de enviarla ───────── */

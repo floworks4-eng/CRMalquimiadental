@@ -58,7 +58,7 @@ const ERRORS: Record<string, string> = {
   TOO_MANY: 'Este número ya tiene dos citas futuras. Derive a recepción.',
   NO_PROPOSAL: 'No hay nada por confirmar. Primero use proponer_cita.',
   EXPIRED: 'La propuesta venció. Vuelva a consultar horarios y proponer.',
-  NEEDS_CONFIRMATION: 'Aún no se puede ejecutar: pida confirmación y espere la respuesta del paciente.',
+  NEEDS_CONFIRMATION: 'Aún no hay un sí claro. Responda solo «¿Me confirma con un *Sí*?», sin repetir el resumen.',
   HUMAN_MODE: 'La conversación está en manos del equipo. No haga cambios.',
   NOT_FOUND: 'No se encontró ese dato para este paciente.',
   INVALID_PAYLOAD: 'Faltan datos. Revise tratamiento, fecha y hora.',

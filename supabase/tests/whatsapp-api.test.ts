@@ -69,7 +69,7 @@ describe('reglas', () => {
     ['quiero una cita el lunes', null],
   ])('triaje: %s', (t, kind) => expect(triage(t)).toBe(kind))
   it('solo un sí inequívoco confirma', () => {
-    for (const t of ['sí', 'Si, confirmo', 'dale', 'ok perfecto', '👍']) expect(isClearYes(t), t).toBe(true)
+    for (const t of ['sí', 'Si, confirmo', 'dale', 'ok perfecto', '👍', 'Confirme cita', 'Agéndeme por favor']) expect(isClearYes(t), t).toBe(true)
     for (const t of ['sí, pero mejor a las 16:00', 'no', '¿a qué hora sería?', 'tal vez', 'cambiemos de día', 'hola']) expect(isClearYes(t), t).toBe(false)
   })
   it('bloquea confirmaciones falsas, precios inventados y medicamentos', () => {
