@@ -8,7 +8,7 @@ import { normalizeBoPhone } from '@/lib/domain/phone'
 
 const settings = z.object({
   enabled: z.boolean(), testPhones: z.string().max(400), sharePrices: z.boolean(), ackComplaints: z.boolean(),
-  discounts: z.string().max(2000), info: z.string().max(6000),
+  discounts: z.string().max(2000), info: z.string().max(6000), doctorEmail: z.union([z.literal(''), z.email().max(200)]),
 })
 
 export async function saveAgentSettings(input: unknown): Promise<ActionResult> {
@@ -21,7 +21,7 @@ export async function saveAgentSettings(input: unknown): Promise<ActionResult> {
   const { error } = await (await createClient()).from('bot_settings').upsert(
     {
       clinic_id: s.member.clinicId, enabled: p.data.enabled, test_phones: phones, share_prices: p.data.sharePrices,
-      ack_complaints: p.data.ackComplaints, discounts: p.data.discounts.trim(), info: p.data.info.trim(),
+      ack_complaints: p.data.ackComplaints, discounts: p.data.discounts.trim(), info: p.data.info.trim(), doctor_email: p.data.doctorEmail.trim(),
     },
     { onConflict: 'clinic_id' },
   )
