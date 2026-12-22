@@ -17,6 +17,7 @@ export async function loadDentalSession(appointmentId: string) {
     encounter: data.encounter,
     findings: data.findings,
     toothStates: data.toothStates,
+    currentDental: data.currentDental,
     canStart: data.canFinish && ['scheduled', 'confirmed', 'checked_in'].includes(data.appointment.status),
   }
 }

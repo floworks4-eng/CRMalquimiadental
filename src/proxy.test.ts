@@ -11,6 +11,29 @@ beforeEach(() => {
 })
 
 describe('Proxy sin trabajo de sesión para recursos públicos', () => {
+  it('expone solo la página pública exacta del formulario mediante GET', async () => {
+    expect((await proxy(new NextRequest('http://localhost/formulario-paciente'))).status).toBe(200)
+    expect(mocks.update).not.toHaveBeenCalled()
+    mocks.update.mockResolvedValue({ claims: null, response: () => NextResponse.next() })
+    expect((await proxy(new NextRequest('http://localhost/formulario-paciente/extra'))).status).toBe(307)
+    expect((await proxy(new NextRequest('http://localhost/formulario-paciente', { method: 'POST' }))).status).toBe(307)
+  })
+  it('mantiene accesibles el bot y los POST del formulario sin abrir rutas privadas', async () => {
+    for (const path of ['/api/bot/inbound', '/api/public/intake/context', '/api/public/intake/submit']) {
+      expect((await proxy(new NextRequest(`http://localhost${path}`, { method: 'POST' }))).status).toBe(200)
+    }
+    expect(mocks.update).not.toHaveBeenCalled()
+    mocks.update.mockResolvedValue({ claims: null, response: () => NextResponse.next() })
+    expect((await proxy(new NextRequest('http://localhost/api/public/intake/submit'))).status).toBe(307)
+    expect((await proxy(new NextRequest('http://localhost/api/intake/manage', { method: 'POST' }))).status).toBe(307)
+  })
+  it.each(['/api/public/intake/context', '/api/public/intake/submit'])('abre únicamente POST exacto de %s', async path => {
+    expect((await proxy(new NextRequest(`http://localhost${path}`, { method: 'POST' }))).status).toBe(200)
+    expect(mocks.update).not.toHaveBeenCalled()
+    mocks.update.mockResolvedValue({ claims: null, response: () => NextResponse.next() })
+    expect((await proxy(new NextRequest(`http://localhost${path}`))).status).toBe(307)
+    expect((await proxy(new NextRequest(`http://localhost${path}/unexpected`, { method: 'POST' }))).status).toBe(307)
+  })
   it.each(['/preview/dental', '/models/ATTRIBUTION.md', '/models/manifest.json', '/api/health'])(
     'no inicia autenticación innecesaria en %s',
     async (path) => {

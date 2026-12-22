@@ -56,9 +56,18 @@ describe('archivo clínico: permisos, validación y persistencia', () => {
     expect((await POST(request(new File(['texto falso'], 'falso.jpg', { type: 'image/jpeg' })), context)).status).toBe(400)
     expect(mocks.upload).not.toHaveBeenCalled()
   })
-  it('limpia el archivo recién subido si no se registran sus metadatos', async () => {
+  it('conserva el objeto si no puede confirmar los metadatos', async () => {
     mocks.insert.mockReturnValue({ select: () => ({ single: async () => ({ data: null, error: { message: 'error' } }) }) })
-    expect((await POST(request(), context)).status).toBe(500)
-    expect(mocks.remove).toHaveBeenCalledWith([mocks.upload.mock.calls[0][0]])
+    const response = await POST(request(), context)
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ code: 'UPLOAD_UNCERTAIN' })
+    expect(mocks.remove).not.toHaveBeenCalled()
+  })
+  it('conserva el objeto cuando se pierde la respuesta de la base', async () => {
+    mocks.insert.mockReturnValue({ select: () => ({ single: async () => { throw new Error('disconnected') } }) })
+    const response = await POST(request(), context)
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ code: 'UPLOAD_UNCERTAIN' })
+    expect(mocks.remove).not.toHaveBeenCalled()
   })
 })

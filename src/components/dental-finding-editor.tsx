@@ -27,6 +27,7 @@ export type DentalEditingProps = {
   disabled?: boolean
   editingHint?: ReactNode
   temporary?: boolean
+  draft?: boolean
   surfaces?: string[]
   onSurfacesChange?: (surfaces: string[]) => void
 }
@@ -44,10 +45,12 @@ export function DentalFindingEditor({
   disabled = false,
   editingHint,
   temporary = false,
+  draft = false,
 }: {
   disabled?: boolean
   editingHint?: ReactNode
   temporary?: boolean
+  draft?: boolean
   tooth?: number
   mark?: ToothMark
   saving: boolean
@@ -97,7 +100,7 @@ export function DentalFindingEditor({
               </h3>
               <p className="mt-1 text-xs text-muted">
                 {mark
-                  ? `${CONDITION_LABEL[mark.condition]} · ${temporary ? 'prueba temporal' : mark.today ? 'registrado hoy' : 'registro anterior'}`
+                  ? `${CONDITION_LABEL[mark.condition]} · ${draft && mark.today ? 'cambio pendiente' : temporary ? 'prueba temporal' : mark.today ? 'registrado hoy' : 'registro anterior'}`
                   : 'Sin hallazgos registrados'}
               </p>
             </div>

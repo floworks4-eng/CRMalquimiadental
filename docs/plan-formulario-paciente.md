@@ -1,6 +1,6 @@
 # Plan de ejecución — formulario de pacientes
 
-Plan actualizado con las decisiones del 24 de noviembre de 2026. Referencia inicial de Leo:
+Plan actualizado al 3 de diciembre de 2026, conservando las decisiones del 24 de noviembre. Referencia inicial de Leo:
 `36984103a9a0138a685b7282e4c6432e5955e2e7`.
 
 ## Tareas acordadas
@@ -17,7 +17,7 @@ Plan actualizado con las decisiones del 24 de noviembre de 2026. Referencia inic
 10. Seguimiento: recomendación, cotización versionada y cita futura con disponibilidad; sin generar deuda automáticamente.
 11. Validación completa en dos dispositivos, permisos, regresiones, revisión con el Doc y publicación coordinada con Leo.
 
-Cada tarea tiene pruebas y revisión antes de avanzar. La autorización actual es ejecutar la tarea 1; las restantes se realizarán paso a paso.
+Cada tarea tiene pruebas y revisión antes de avanzar. La tarea 1 terminó y las decisiones de tarea 2 fueron aprobadas: D01–D08, P01 y P07 están incorporadas a [estados y contratos](contratos-formulario-paciente.md). La tarea 3 entregó [estructura local](tarea-3-estructura-formulario.md). La tarea 4 entregó [preparación/recepción y espera autenticada](tarea-4-recepcion-segura.md), con límites P06 iniciales aprobados. La tarea 5 fue autorizada y entrega [evolución dental y guardado conjunto](tarea-5-evolucion-dental.md) exclusivamente en local, con circuito desactivado. La tarea 6 y siguientes requieren autorización separada; no hay autorización de publicación.
 
 ## Flujo y decisiones
 
@@ -42,19 +42,25 @@ Cada tarea tiene pruebas y revisión antes de avanzar. La autorización actual e
 
 - Una rama por tarea; integrar mediante PR a la rama común acordada. No reescribir migraciones ya aplicadas.
 - Las ramas Git no aíslan la base compartida: coordinar migraciones y probar con datos ficticios en una base independiente.
-- No modificar el Supabase compartido durante la tarea 1. Los comandos locales no admiten URL remota ni proyecto enlazado.
+- No modificar el Supabase compartido durante las tareas 1–5. Los comandos de desarrollo SQL/HTTP fijan destinos locales aislados, sin proyecto remoto enlazado.
 - Proyecto Supabase de referencia: `hjebrcdkkvysmqcyvcpb` (CRMdoc). La conexión de lectura ya funciona. No se aplicaron cambios remotos.
 
 ## Próximo paso
 
-La copia local se alineó con `36984103a9a0138a685b7282e4c6432e5955e2e7` y se recuperó el historial Git desde GitHub. Rama de trabajo: `feat/formulario-paciente` (todavía sin publicar).
+La rama de trabajo `feat/formulario-paciente` fue publicada en `6ebc3d4c707076d2f55bb60c171b1f0369bcdb92`, sobre la base de Leo `36984103a9a0138a685b7282e4c6432e5955e2e7`. La comprobación del 24/11/2026 confirmó ambas cabeceras remotas sin avances posteriores; no se fusionó con la rama común.
 
-Respaldo anterior a la actualización: `.local-backups/20261118-153328/antes-alinear.tar.gz`, excluido de Git mediante configuración local. Los dos documentos de contexto antiguos también se conservaron localmente y se excluyeron del estado de trabajo. El respaldo no incluye dependencias ni metadatos Git (no existían).
+En el dispositivo anterior se guardó el respaldo `.local-backups/20261118-153328/antes-alinear.tar.gz`, excluido de Git mediante configuración local. Su presencia no se garantiza al clonar en otro dispositivo. No incluía dependencias ni metadatos Git (no existían).
 
 El diagnóstico inicial de TypeScript encontró módulos y declaraciones de Next.js ausentes en la instalación local. Se reinstalaron 531 paquetes con `npm ci` desde el lockfile. Después, `npm run typecheck` y `npm run lint` terminaron correctamente. `next.config.ts` coincide con la versión de Leo; no fue necesario añadir una corrección propia. La instalación informó un postinstall bloqueado para `unrs-resolver`; no se amplió la autorización de scripts y los controles citados pasaron.
 
-Fase 2 revisada: ver [verificación del flujo](verificacion-flujo-2026-11-18.md). Pasaron 89 pruebas en 9 archivos, con un trabajador y hooks de 60 segundos. Se confirmó acceso de lectura a metadatos de Supabase. Quedan diferencias funcionales por acordar: dos circuitos de inicio/cierre, odontograma directo sin sesión, selección de sesión activa, asociación de paciente nuevo al odontólogo/cita y diferencias del historial de migraciones. No se aplicaron cambios a Supabase ni se implementó el formulario.
+La revisión histórica del 18/11 está en [verificación del flujo](verificacion-flujo-2026-11-18.md). Sus diferencias de migraciones se conciliaron en la tarea 1. Persisten los dos circuitos de inicio/cierre, odontograma directo sin sesión y selección de sesión activa. El flujo vigente exige paciente existente con cita; la tarea 2 especifica permisos, contratos y concurrencia sin implementar esas correcciones.
 
-Tarea 1 del nuevo plan: GitHub sigue en `3698410`; se recuperaron las tres migraciones originales de OCR/retirada y se corrigió el nombre de versión de la función dental para coincidir con las 27 entradas del historial remoto, sin cambiarlo. Ver [entorno de desarrollo](desarrollo-base-datos.md).
+Tarea 1: la rama común sigue en `3698410`; nuestra rama publicada está en `6ebc3d4`. Se recuperaron las tres migraciones originales de OCR/retirada y se corrigió el nombre de versión de la función dental para coincidir con las 27 entradas del historial remoto, sin cambiarlo. Ver [entorno de desarrollo](desarrollo-base-datos.md).
 
-Próximo paso: tarea 2, estados y contratos según el flujo aprobado. Las migraciones del formulario y la interfaz todavía no están implementadas.
+Entrega de tarea 2: [especificación, mapa de datos y matriz de 45 escenarios](contratos-formulario-paciente.md), con D01–D08, P01 y P07 aprobadas. La sección 5.2 exige elección explícita en preguntas cerradas sin forzar detalles desconocidos. D08 requiere resolución de editor interrumpido por responsable/admin, advertencia, motivo, auditoría y rechazo de generación invalidada; no hay borradores clínicos en servidor.
+
+Entrega de tarea 3: migración aditiva de definición, solicitud, declaración, aceptación, procedencia, revisión y metadatos de edición; [pruebas y pendientes de esa entrega](tarea-3-estructura-formulario.md). No implementó interfaces ni operaciones públicas.
+
+Entrega de tarea 4: [operaciones de preparación y recepción segura](tarea-4-recepcion-segura.md), rutas mínimas y pruebas locales con Auth/API reales. Conserva su informe histórico de pruebas; la tarea 5 no agrega endpoints.
+
+Entrega de tarea 5, 03/12/2026: [modelo, operaciones, pruebas y dependencias](tarea-5-evolucion-dental.md). Historial remoto de 27 migraciones separado de tres migraciones de desarrollo. Guardado atómico por sesión, eventos inmutables, proyección con marca explícita de ausencia y resolución SQL de editores. Circuito nuevo desactivado; no se modificaron interfaces ni Supabase compartido. Revisar el resultado antes de autorizar tarea 6.

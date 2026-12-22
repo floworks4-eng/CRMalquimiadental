@@ -8,7 +8,7 @@ import { saveAnamnesis } from '@/server/actions/clinical'
 import { formatDateTime } from '@/lib/domain/time'
 import type { AnamnesisView } from '@/server/queries/patients'
 
-const SOURCE = { patient_checkin: 'Check-in del paciente', staff: 'Cargada por el equipo', import: 'Importada' } as const
+const SOURCE = { patient_checkin: 'Check-in del paciente', patient_intake: 'Declaración del paciente', staff: 'Cargada por el equipo', import: 'Importada' } as const
 
 /** Anamnesis vigente. Solo se renderiza para quien puede leer datos clinicos (la pagina lo decide en el servidor). */
 export function AnamnesisCard({ patientId, anamnesis: a }: { patientId: string; anamnesis: AnamnesisView | null }) {
@@ -43,6 +43,17 @@ export function AnamnesisCard({ patientId, anamnesis: a }: { patientId: string; 
         {editor}
       </section>
     )
+  }
+  if (a.source === 'patient_intake') {
+    const status = a.intakeReviewStatus === 'pending' ? 'Recibida; pendiente de revisión profesional.' :
+      a.intakeReviewStatus === 'clarification' ? 'Requiere aclaración profesional.' :
+        a.intakeReviewStatus === 'recorded' ? 'Revisión registrada; su vigencia se comprueba al iniciar la atención.' : 'Estado de revisión no disponible.'
+    return <section className="glass p-5" aria-labelledby="anam-h">
+      <h2 id="anam-h" className="title-gold text-lg">Anamnesis <span className="num text-sm text-muted">v{a.version}</span></h2>
+      <p className="mt-2 text-sm">Declaración del paciente · {formatDateTime(a.submittedAt)}</p>
+      <p className="mt-2 text-sm text-warn">{status}</p>
+      <p className="mt-2 text-sm text-muted">Las respuestas y su revisión están en la ficha inicial de la cita asociada. Los campos antiguos vacíos no indican ausencia de antecedentes.</p>
+    </section>
   }
   const allergies = [...a.allergies.filter((x) => x !== 'Ninguna'), ...(a.allergyOther ? [a.allergyOther] : [])]
   const conditions = a.conditions.filter((x) => x !== 'Ninguno')
@@ -173,7 +184,7 @@ function AnamnesisForm({ patientId, current: c, onDone }: { patientId: string; c
     <form className="space-y-3" onSubmit={submit}>
       <div className="grid gap-3 sm:grid-cols-2">
         {text('allergies', 'Alergias', 'Separadas por coma. Vacío = sin registrar; escribe Ninguna solo si se confirmó.')}
-        {text('conditions', 'Antecedentes / enfermedades', 'Diabetes, hipertensión… Vacío = ninguno.')}
+        {text('conditions', 'Antecedentes / enfermedades', 'Diabetes, hipertensión… Vacío = sin registrar.')}
         {text('medications', 'Medicamentos que toma')}
         {text('reason', 'Motivo de consulta')}
         {text('emergencyContactName', 'Contacto de emergencia')}

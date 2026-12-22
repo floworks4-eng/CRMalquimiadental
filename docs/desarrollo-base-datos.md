@@ -1,10 +1,22 @@
 # Base de datos de desarrollo de Alquimia Dental
 
+## Estado del dispositivo actual
+
+Comprobación inicial del 24/11/2026: rama publicada `feat/formulario-paciente` en `6ebc3d4`, sin avances remotos posteriores en esa rama ni en la común. Node 24.14.1, npm 11.11.0 y dependencias instaladas; TypeScript, ESLint y 177 pruebas SQL/PGlite en 11 archivos aprobados. Las 27 migraciones de referencia coincidían en versión/nombre con el historial remoto. Supabase respondió en lectura; siete tablas clínicas examinadas mantienen RLS sin SELECT/INSERT de tabla para `anon`.
+
+Al iniciar la revisión Docker no estaba accesible. Durante tarea 3 se inició el motor y se descargó la imagen fijada `17.6.1.167`; el contenedor SQL ya se reconstruyó y comprobó con datos ficticios en este dispositivo. La comprobación inicial encontró aproximadamente 45 GiB libres; el agotamiento de disco descrito más abajo corresponde al equipo anterior. Solo se encontró `.env.example`, sin configuración local de aplicación. PowerShell bloquea `npm.ps1`; usar `npm.cmd` sin cambiar la política del sistema. `npm audit` no pudo consultar su servicio remoto; no se certifica ausencia de vulnerabilidades. Build, Playwright y stack HTTP completo quedan pendientes.
+
+La tarea 2 incorpora decisiones aprobadas en [estados y contratos](contratos-formulario-paciente.md). La tarea 3 agrega estructura y pruebas SQL: [entrega](tarea-3-estructura-formulario.md). La tarea 4 entregó preparación/recepción/espera en local: [operaciones y pruebas HTTP](tarea-4-recepcion-segura.md). La tarea 5 fue autorizada y entrega [evolución dental y guardado conjunto SQL](tarea-5-evolucion-dental.md), exclusivamente en local y con circuito desactivado. La tarea 6 no está autorizada; no hubo cambios remotos.
+
+Resultado de tarea 5, 03/12/2026: 562 pruebas en 59 archivos, incluidas 18 específicas, y carreras reales en PostgreSQL aprobadas. Reconstrucción/actualización conservando registros anteriores y 27 migraciones históricas + 3 de desarrollo verificadas. `npm run dev:db:test-observations` usa una base temporal separada, con claims Auth simulados por SQL; no valida HTTP. La compuerta clínica sigue en `false` en `alquimia_dev`. Ver el informe de tarea 5 para las dependencias antiguas y la limitación de `db advisors` por acceso de red rechazado en el contenedor SQL.
+
+Resultado final de tarea 3: 205 pruebas SQL/PGlite en 12 archivos, siete comprobaciones en PostgreSQL real, TypeScript y ESLint aprobados. El check de la base local confirma 27 migraciones históricas y una de desarrollo, una clínica ficticia y 12 pacientes. La base temporal de actualización se retira al terminar sus pruebas; la base habitual sigue disponible para trabajo local.
+
 La rama `feat/formulario-paciente` parte de `36984103a9a0138a685b7282e4c6432e5955e2e7`, que sigue siendo la cabecera remota comprobada el 24 de noviembre de 2026. El entorno SQL local permite reconstruir las migraciones y probar reglas con datos ficticios sin enlazar el proyecto compartido CRMdoc.
 
 ## Historial conciliado
 
-Las 27 versiones y nombres locales coinciden con el historial remoto de referencia, guardado en `supabase/migration-baseline.json`.
+Las 27 versiones y nombres históricos coinciden con el historial remoto de referencia, guardado en `supabase/migration-baseline.json` bajo `migrations`. `developmentMigrations` registra dos migraciones locales de tareas 3–4; no implica que estén aplicadas en CRMdoc. El check local valida el conjunto de 29 sin modificar el baseline histórico.
 
 - Se recuperaron de `supabase_migrations.schema_migrations.statements` los archivos originales `20261031170420_ocr_review_dataset.sql`, `20261031170917_ocr_review_conflict_response.sql` y `20261031183325_remove_ocr_htr_schema.sql`.
 - El archivo `20261104214229_save_patient_tooth_state_rpc.sql` se renombró a `20261104214305_save_patient_tooth_state_rpc.sql`, que es la versión realmente aplicada. Su SQL coincide con el original remoto, ignorando espacios finales.
@@ -41,13 +53,14 @@ npm ci
 docker pull public.ecr.aws/supabase/postgres:17.6.1.167
 ```
 
-Luego iniciar y comprobar la base local con los comandos siguientes. Los datos ficticios se reconstruyen; no hay que trasladar el contenedor del equipo anterior. El plan vigente está en `docs/plan-formulario-paciente.md`; la siguiente tarea autorizable es definir estados y contratos. La interfaz del formulario todavía no está implementada.
+Luego iniciar y comprobar la base local con los comandos siguientes cuando el motor Docker esté disponible. Los datos ficticios se reconstruyen; no hay que trasladar el contenedor del equipo anterior. La tarea 4 tiene operaciones y pruebas locales; la siguiente tarea autorizable es evolución dental (tarea 5). La interfaz del formulario todavía no está implementada.
 
 ```bash
 npm run dev:db:start
 npm run dev:db:status
 npm run dev:db:migrations
 npm run dev:db:check
+npm run dev:db:test-intake
 npm run dev:db:reset
 npm run dev:db:stop
 ```

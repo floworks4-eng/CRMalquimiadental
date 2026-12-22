@@ -81,7 +81,7 @@ export function DentalWorkspace(props: Props) {
         }
         surfacesDirty.current = false
         if (closeAfter) setEditingTooth(undefined)
-        setNotice(condition ? `${props.temporary ? "Prueba aplicada" : "Estado guardado"}: ${CONDITION_LABEL[condition]} · pieza ${tooth}` : `${props.temporary ? "Marca de prueba" : "Marca de hoy"} quitada de la pieza ${tooth}`)
+        setNotice(condition ? `${props.draft ? 'Cambio pendiente' : props.temporary ? 'Prueba aplicada' : 'Estado guardado'}: ${CONDITION_LABEL[condition]} · pieza ${tooth}` : props.draft ? `Cambio pendiente: quitar marca de la pieza ${tooth}` : `${props.temporary ? 'Marca de prueba' : 'Marca de hoy'} quitada de la pieza ${tooth}`)
       } catch {
         setError('No se pudo guardar. Revisa tu conexión y vuelve a intentarlo.')
       }
@@ -127,6 +127,7 @@ export function DentalWorkspace(props: Props) {
           disabled={props.disabled}
           editingHint={props.editingHint}
           temporary={props.temporary}
+          draft={props.draft}
           error={error}
           onClose={() => {
             if (saving) return

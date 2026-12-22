@@ -34,6 +34,16 @@ it('mantiene una atención terminada en solo lectura', async () => {
   expect(api.add).not.toHaveBeenCalled()
 })
 
+it('dirige a consulta y bloquea escrituras antiguas si el circuito clínico está activo', async () => {
+  api.load.mockResolvedValue({ patient: {id:'p1',fullName:'Ana'}, encounter:{id:'e1',status:'in_progress'}, findings:[], currentDental:[], canStart:false })
+  render(<DentalAtlas />)
+  await screen.findByRole('option', {name:/Ana/})
+  fireEvent.change(screen.getByLabelText('Paciente y atención'), {target:{value:'a1'}})
+  expect((await screen.findByRole('link', {name:'la consulta de esta cita'})).getAttribute('href')).toBe('/consulta/a1')
+  expect((screen.getByRole('button', {name:'Restaurar pieza 16'}) as HTMLButtonElement).disabled).toBe(true)
+  expect(api.add).not.toHaveBeenCalled()
+})
+
 it('permite marcar el modelo sin cita con un aviso de prueba y sin escribir en la historia clínica', async () => {
   render(<DentalAtlas />)
   await screen.findByRole('option', {name:/Ana/})

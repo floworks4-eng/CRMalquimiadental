@@ -49,6 +49,7 @@ export function SessionJournal(props: JournalProps) {
 }
 
 function PatientJournal({ patientId, patientName, data }: JournalProps) {
+  const unified = data.currentDental != null
   const base = `/api/patients/${patientId}/journal`
   const [journal, setJournal] = useState<JournalData>(empty),
     [selected, setSelected] = useState(''),
@@ -88,7 +89,7 @@ function PatientJournal({ patientId, patientName, data }: JournalProps) {
   const recorder = useJournalRecorder(setRecordingError)
   const recording = recorder.phase !== 'idle'
   const current = journal.sessions.find((s) => s.id === selected),
-    open = current?.status === 'open'
+    open = current?.status === 'open' && !unified
   const messages = journal.messages.filter((m) => m.sessionId === selected),
     files = journal.files.filter((f) => f.sessionId === selected)
   const sessionPending = pending.filter((f) => f.sessionId === selected)
@@ -268,6 +269,7 @@ function PatientJournal({ patientId, patientName, data }: JournalProps) {
   function sessionCanSend(sessionId: string) {
     return (
       lifecycle.current?.signal.aborted === false &&
+      !unified &&
       careRevision.current === loadedCareRevision.current &&
       currentJournal.current.sessions.some((session) => session.id === sessionId && session.status === 'open')
     )
@@ -406,7 +408,7 @@ function PatientJournal({ patientId, patientName, data }: JournalProps) {
           <button
             type="button"
             className="btn btn-secondary"
-            disabled={busy || recording}
+            disabled={unified || busy || recording}
             onClick={() => discardNote() && setCreating(true)}
           >
             <Plus size={17} />
@@ -422,6 +424,7 @@ function PatientJournal({ patientId, patientName, data }: JournalProps) {
           </a>
         </div>
       </header>
+      {unified && <p className="m-4 text-sm text-muted">Historial de solo lectura. Para registrar notas y cerrar la atención, abre la consulta de la cita activa.</p>}
       {error && (
         <p role="alert" className="m-4 rounded-xl border border-bad/30 bg-bad/10 p-3 text-sm text-bad">
           {error}
