@@ -17,6 +17,8 @@ export function PatientIntakeForm() {
   const token = useRef('')
   const frozen = useRef<Record<string, unknown> | null>(null)
   const busy = useRef(false)
+  const stepHeading = useRef<HTMLParagraphElement>(null)
+  const movingStep = useRef(false)
   const [scanAttempt, setScanAttempt] = useState(0)
   const [contract, setContract] = useState<IntakeContract | null>(null)
   const [phase, setPhase] = useState<'loading' | 'editing' | 'sending' | 'uncertain' | 'received' | 'unavailable'>('loading')
@@ -83,6 +85,19 @@ export function PatientIntakeForm() {
     return () => window.removeEventListener('beforeunload', warn)
   }, [phase])
 
+  useEffect(() => {
+    if (!movingStep.current) return
+    movingStep.current = false
+    stepHeading.current?.scrollIntoView?.({ block: 'start' })
+    stepHeading.current?.focus({ preventScroll: true })
+  }, [step])
+
+  const changeStep = (next: number) => {
+    if (next === step) return
+    movingStep.current = true
+    setStep(next)
+  }
+
   const active = (field: IntakeContract['clinicalFields'][string]) => {
     if (!field.when) return true
     const source = answers[field.when.field]
@@ -95,8 +110,8 @@ export function PatientIntakeForm() {
   const hiddenAnswers = contract ? Object.entries(answers).filter(([key, value]) => value != null && !active(contract.clinicalFields[key])) : []
   const showValidation = (paths: string[]) => {
     setFields(paths)
-    if (paths.some(path => path === 'identification' || path.startsWith('identification.'))) setStep(0)
-    else if (paths.some(path => path === 'clinicalAnswers' || path.startsWith('clinicalAnswers.'))) setStep(1)
+    if (paths.some(path => path === 'identification' || path.startsWith('identification.'))) changeStep(0)
+    else if (paths.some(path => path === 'clinicalAnswers' || path.startsWith('clinicalAnswers.'))) changeStep(1)
     setError('Revisa los campos indicados antes de enviar.')
   }
   const send = async (payload: Record<string, unknown>, retry = false) => {
@@ -122,7 +137,7 @@ export function PatientIntakeForm() {
   }
   const submit = () => {
     if (!contract || !accepted || phase !== 'editing') { setError('Revisa la declaración y confirma tu aceptación.'); return }
-    if (hiddenAnswers.length) { setStep(1); setError('Hay respuestas que dejaron de aplicar. Revísalas y elimínalas explícitamente antes de enviar.'); return }
+    if (hiddenAnswers.length) { changeStep(1); setError('Hay respuestas que dejaron de aplicar. Revísalas y elimínalas explícitamente antes de enviar.'); return }
     const clean = (value: Record<string, string>) => Object.fromEntries(Object.entries(value).filter(([, v]) => v.trim() !== ''))
     const id = { ...clean(identity), ...(hasRepresentative ? { representative: clean(representative) } : {}) }
     const signer = hasRepresentative ? representative : identity
@@ -137,7 +152,7 @@ export function PatientIntakeForm() {
   const fieldError = (path: string) => fields.some(field => field === path || field.startsWith(path + '.'))
   const inputClass = (path: string) => `field mt-1 ${fieldError(path) ? 'border-bad' : ''}`
 
-  return <main className="mx-auto min-h-screen max-w-2xl px-4 py-8 sm:px-6">
+  return <main className="mx-auto min-h-screen max-w-2xl px-4 py-6 sm:px-6 sm:py-8 [&_.field]:text-base">
     <p className="eyebrow">Alquimia Dental · entorno de prueba</p>
     <h1 className="title-gold mt-2 text-3xl">Ficha inicial</h1>
     <p className="mt-2 text-sm text-muted">Formulario de prueba con información ficticia. No utilizar con pacientes reales.</p>
@@ -149,14 +164,14 @@ export function PatientIntakeForm() {
       {error && <p role="alert" className="rounded-lg border border-bad/40 p-3 text-sm">{error}</p>}
       {phase === 'uncertain' && <button type="button" className="btn btn-primary min-h-11 w-full" onClick={() => { if (frozen.current) void send(frozen.current, true) }}>Reintentar el mismo envío</button>}
       {(phase === 'editing' || phase === 'sending') && <>
-        <p className="text-sm text-muted">Paso {step + 1} de 3</p>
+        <p ref={stepHeading} tabIndex={-1} className="scroll-mt-4 text-sm text-muted outline-none" aria-live="polite">Paso {step + 1} de 3 · {step === 0 ? 'Identificación' : step === 1 ? 'Preguntas' : 'Revisión y aceptación'}</p>
         <fieldset disabled={phase === 'sending'}>
         {step === 0 && <section className="space-y-4"><h2 className="title-gold text-xl">Identificación</h2>
           {(Object.keys(initialIdentity) as (keyof Identity)[]).map(key => <label key={key} className="block text-sm">{labels[key]}{['givenNames','familyNames','birthDate'].includes(key) ? ' *' : ''}
             {key === 'sex' ? <select className={inputClass('identification.sex')} value={identity.sex} onChange={ev => updateIdentity('sex', ev.target.value)}><option value="">Sin indicar</option><option value="F">F</option><option value="M">M</option><option value="X">X</option></select> :
               <input className={inputClass(`identification.${key}`)} value={identity[key]} type={key === 'birthDate' ? 'date' : key === 'email' ? 'email' : key.includes('Phone') ? 'tel' : 'text'} onChange={ev => updateIdentity(key, ev.target.value)} />}
             {fieldError(`identification.${key}`) && <span className="text-bad"> Revisa este campo.</span>}</label>)}
-          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={hasRepresentative} onChange={ev => { setAccepted(false); setHasRepresentative(ev.target.checked) }} /> Responde un representante</label>
+          <label className="flex min-h-12 cursor-pointer items-center gap-3"><input className="h-5 w-5 shrink-0" type="checkbox" checked={hasRepresentative} onChange={ev => { setAccepted(false); setHasRepresentative(ev.target.checked) }} /> Responde un representante</label>
           {hasRepresentative && (Object.keys(initialRepresentative) as (keyof Representative)[]).map(key => <label key={key} className="block text-sm">{representativeLabels[key]}
             <input className={inputClass(`identification.representative.${key}`)} value={representative[key]} type={key === 'phone' ? 'tel' : 'text'} onChange={ev => updateRepresentative(key, ev.target.value)} />
             {fieldError(`identification.representative.${key}`) && <span className="text-bad"> Revisa este campo.</span>}</label>)}
@@ -164,7 +179,7 @@ export function PatientIntakeForm() {
         </section>}
         {step === 1 && <section className="space-y-5"><h2 className="title-gold text-xl">Preguntas</h2>
           {Object.entries(contract.clinicalFields).filter(([, field]) => active(field)).map(([key, field]) => <fieldset key={key} className="space-y-2 rounded-xl border border-white/10 p-3"><legend className="px-1">{field.label || key}</legend>
-            {field.type === 'answer' ? <div className="space-y-2">{Object.entries(options).filter(([v]) => v !== 'not_applicable' || field.allowNotApplicable).map(([value, label]) => <label key={value} className="flex min-h-11 items-center gap-2"><input type="radio" name={key} checked={(answers[key] as { value?: string } | undefined)?.value === value} onChange={() => updateAnswer(key, { ...((answers[key] as object) ?? {}), value })} /> {label}</label>)}
+            {field.type === 'answer' ? <div className="space-y-2">{Object.entries(options).filter(([v]) => v !== 'not_applicable' || field.allowNotApplicable).map(([value, label]) => <label key={value} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg px-2"><input className="h-5 w-5 shrink-0" type="radio" name={key} checked={(answers[key] as { value?: string } | undefined)?.value === value} onChange={() => updateAnswer(key, { ...((answers[key] as object) ?? {}), value })} /> {label}</label>)}
               <label className="block text-sm">Detalles (opcional)<input className="field mt-1" value={(answers[key] as { detail?: string } | undefined)?.detail ?? ''} onChange={ev => updateAnswer(key, { ...((answers[key] as object) ?? {}), detail: ev.target.value })} /></label></div> :
               field.type === 'enum' ? <select aria-label={field.label || key} className="field" value={String(answers[key] ?? '')} onChange={ev => updateAnswer(key, ev.target.value || null)}><option value="">Selecciona…</option>{field.choices?.map(choice => <option key={choice} value={choice}>{field.choiceLabels?.[choice] ?? choice}</option>)}</select> :
                 <input aria-label={field.label || key} className="field" type={field.type === 'integer' ? 'number' : 'text'} value={String(answers[key] ?? '')} onChange={ev => updateAnswer(key, ev.target.value === '' ? null : field.type === 'integer' ? Number(ev.target.value) : ev.target.value)} />}
@@ -175,12 +190,12 @@ export function PatientIntakeForm() {
         </section>}
         {step === 2 && <section className="space-y-4"><h2 className="title-gold text-xl">Revisión y aceptación de prueba</h2>
           <p>Revisa tus datos y respuestas en los pasos anteriores antes de enviar.</p><p className="whitespace-pre-wrap">{contract.acceptanceText}</p>
-          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={accepted} onChange={ev => setAccepted(ev.target.checked)} /> Acepto el texto mostrado para esta prueba.</label>
+          <label className="flex min-h-12 cursor-pointer items-center gap-3"><input className="h-5 w-5 shrink-0" type="checkbox" checked={accepted} onChange={ev => setAccepted(ev.target.checked)} /> Acepto el texto mostrado para esta prueba.</label>
         </section>}
         </fieldset>
         <div className="flex flex-wrap gap-3 border-t border-white/10 pt-4">
-          {step > 0 && <button type="button" className="btn btn-secondary min-h-11" disabled={phase === 'sending'} onClick={() => setStep(v => v - 1)}>Anterior</button>}
-          {step < 2 ? <button type="button" className="btn btn-primary min-h-11" disabled={phase === 'sending'} onClick={() => setStep(v => v + 1)}>Siguiente</button> : <button type="button" className="btn btn-primary min-h-11" disabled={phase === 'sending'} onClick={submit}>Enviar formulario</button>}
+          {step > 0 && <button type="button" className="btn btn-secondary min-h-12 w-full sm:w-auto" disabled={phase === 'sending'} onClick={() => changeStep(step - 1)}>Anterior</button>}
+          {step < 2 ? <button type="button" className="btn btn-primary min-h-12 w-full sm:w-auto" disabled={phase === 'sending'} onClick={() => changeStep(step + 1)}>Siguiente</button> : <button type="button" className="btn btn-primary min-h-12 w-full sm:w-auto" disabled={phase === 'sending'} onClick={submit}>Enviar formulario</button>}
         </div>
       </>}
     </div>}

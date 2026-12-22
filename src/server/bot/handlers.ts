@@ -320,7 +320,7 @@ export const actions = {
     const p = turnRef.extend({ kind: KIND, summary: z.string().min(1).max(1000) }).parse(body)
     return tool(async () => {
       await openCase(db, { p_conversation: p.conversationId, p_kind: p.kind, p_priority: ['emergency', 'complaint'].includes(p.kind) ? 'high' : 'normal', p_summary: p.summary })
-      return { derivado: true, instruccion: 'Avise brevemente que ya avisó al equipo. No prometa plazos y siga ayudando con la agenda.' }
+      return { derivado: true, instruccion: 'Indique brevemente que la solicitud quedó registrada para revisión. No afirme que alguien recibió un aviso ni prometa plazos; siga ayudando con la agenda.' }
     })
   },
 

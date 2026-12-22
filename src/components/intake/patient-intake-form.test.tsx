@@ -201,3 +201,15 @@ it('da nombre accesible a controles dinamicos de texto, numero y seleccion', asy
   expect(screen.getByRole('spinbutton',{name:'Numero ficticio'})).toBeTruthy()
   expect(screen.getByRole('combobox',{name:'Eleccion ficticia'})).toBeTruthy()
 })
+
+it('lleva el foco al comienzo del siguiente paso sin perder lo escrito', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => definition }))
+  render(<PatientIntakeForm />)
+  await screen.findByText('Identificación')
+  fireEvent.change(screen.getByLabelText('Nombres *'), { target: { value: 'Paciente' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+  expect(document.activeElement?.textContent).toContain('Paso 2 de 3')
+  fireEvent.click(screen.getByRole('button', { name: 'Anterior' }))
+  expect(document.activeElement?.textContent).toContain('Paso 1 de 3')
+  expect((screen.getByLabelText('Nombres *') as HTMLInputElement).value).toBe('Paciente')
+})

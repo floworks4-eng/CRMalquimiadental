@@ -102,7 +102,7 @@ export function IntakePreparation({ appointmentId }: { appointmentId: string }) 
     </label>}
     <p role="status" className="text-sm">{!wait ? 'Consultando estado…' : !fresh ? 'Reconectando; el estado mostrado no está confirmado.' : wait.state === 'consumed' ? reviewOutcome === 'reviewed' ? 'Revisión registrada; su vigencia se comprueba al iniciar.' : 'Ficha recibida; falta revisión profesional.' : wait.state === 'pending' ? 'Esperando respuestas.' : wait.state === 'expired' ? 'El código venció.' : wait.state === 'revoked' ? 'Solicitud revocada.' : 'Sin solicitud preparada.'}</p>
     {wait?.expiresAt && <p className="text-xs text-muted">Vence: {new Date(wait.expiresAt).toLocaleString('es-BO', { timeZone: 'America/La_Paz' })}</p>}
-    {qr && fresh && wait?.state === 'pending' && <div className="w-fit rounded-xl bg-white p-2"><IntakeQr value={qr} /></div>}
+    {qr && fresh && wait?.state === 'pending' && <div className="w-fit max-w-full rounded-xl bg-white p-2"><IntakeQr value={qr} /></div>}
     {wait && !wait.requestId && <button type="button" className="btn btn-secondary min-h-11" disabled={!fresh || !form || busy || uncertain} onClick={() => manage('prepare')}>Preparar evaluación</button>}
     {wait?.requestId && wait.state !== 'consumed' && <div className="space-y-2"><label className="block text-sm">Motivo de regeneración o revocación<input className="field mt-1" value={reason} maxLength={500} disabled={busy || uncertain} onChange={ev => setReason(ev.target.value)} /></label>
       <div className="flex flex-wrap gap-2"><button type="button" className="btn btn-secondary min-h-11" disabled={!fresh || !form || !reason.trim() || busy || uncertain} onClick={() => manage('regenerate')}>Regenerar código</button>

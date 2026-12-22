@@ -21,6 +21,7 @@ import { getDashboard } from '@/server/queries/dashboard'
 import { formatBs } from '@/lib/domain/money'
 import { formatDayLong, formatTime } from '@/lib/domain/time'
 import { PatientInsights } from '@/components/dashboard/patient-insights'
+import { IntakeQrButton } from '@/components/dashboard/intake-qr-button'
 
 export const metadata = { title: 'Mi día · Alquimia Dental' }
 
@@ -40,6 +41,12 @@ export default async function InicioPage() {
   const hour = Number(formatTime(new Date().toISOString()).slice(0, 2))
   const greeting = hour < 12 ? 'Buenos días' : hour < 19 ? 'Buenas tardes' : 'Buenas noches'
   const clinical = can(role, 'encounters.read')
+  const localUrl = (value: string | undefined) => {
+    try { return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(value ?? '').hostname) } catch { return false }
+  }
+  const intakeAvailable = process.env.INTAKE_LOCAL_ENABLED === '1' && localUrl(process.env.NEXT_PUBLIC_SITE_URL) && localUrl(process.env.NEXT_PUBLIC_SUPABASE_URL)
+  const intakeAppointments = active.filter(a => a.patient?.status === 'new' && ['scheduled', 'confirmed', 'checked_in'].includes(a.status) && (role !== 'dentist' || a.dentist.id === s.userId))
+    .map(a => ({ id: a.id, name: a.patient!.fullName, time: formatTime(a.startsAt) }))
   const progress = active.length ? Math.round((done / active.length) * 100) : 0
   const flow = [
     { label: 'Por llegar', count: upcoming.length, filter: 'pendientes', color: '#d7b56d' },
@@ -69,12 +76,15 @@ export default async function InicioPage() {
           </h1>
           <p className="mt-2 text-sm text-muted">Un vistazo a tu clínica. Todo listo para empezar.</p>
         </div>
+        <div className="flex flex-wrap gap-2">
+        {can(role, 'encounters.write') && <IntakeQrButton appointments={intakeAppointments} available={intakeAvailable} />}
         {can(role, 'agenda.manage') && (
           <Link href="/agenda?nueva=1" className="btn btn-primary">
             <CalendarPlus size={18} aria-hidden />
             Agendar una cita
           </Link>
         )}
+        </div>
       </div>
       <section className="mb-7 grid grid-cols-4 gap-2 sm:gap-3" aria-label="El día en números">
         {flow.map((item) => (
