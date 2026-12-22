@@ -101,7 +101,8 @@ export async function recentPatientPicker() {
 export type AnamnesisView = {
   id: string; version: number; allergies: string[]; allergyOther: string | null; conditions: string[]; medications: string | null
   reason: string | null; emergencyContactName: string | null; emergencyContactPhone: string | null; pregnancy: boolean | null
-  anticoagulants: boolean | null; source: 'patient_checkin' | 'staff' | 'import'; submittedAt: string; reviewedAt: string | null
+  anticoagulants: boolean | null; source: 'patient_checkin' | 'patient_intake' | 'staff' | 'import'; submittedAt: string; reviewedAt: string | null
+  intakeReviewStatus?: 'pending' | 'recorded' | 'clarification' | 'unavailable'
 }
 
 /** Datos de salud: solo para quien puede leer lo clinico de ese paciente (RLS lo vuelve a exigir). */
@@ -109,7 +110,8 @@ export type AnamnesisView = {
 export const getCurrentAnamnesis = cache(async (patientId: string): Promise<AnamnesisView | null> => {
   if (!/^[0-9a-f-]{36}$/.test(patientId)) return null
   await requireCapability('patients.read_clinical')
-  const { data } = await (await createClient())
+  const supabase = await createClient()
+  const { data } = await supabase
     .from('v_current_anamnesis')
     .select('id, version, allergies, allergy_other, conditions, medications, reason, emergency_contact_name, emergency_contact_phone, pregnancy, anticoagulants, source, submitted_at, reviewed_at')
     .eq('patient_id', patientId)
@@ -120,9 +122,24 @@ export const getCurrentAnamnesis = cache(async (patientId: string): Promise<Anam
     reason: string | null; emergency_contact_name: string | null; emergency_contact_phone: string | null; pregnancy: boolean | null
     anticoagulants: boolean | null; source: AnamnesisView['source']; submitted_at: string; reviewed_at: string | null
   }
+  let intakeReviewStatus: AnamnesisView['intakeReviewStatus']
+  if (r.source === 'patient_intake') {
+    intakeReviewStatus = 'unavailable'
+    const link = await supabase.from('anamnesis_versions').select('intake_submission_id').eq('id', r.id).eq('patient_id', patientId).maybeSingle()
+    if (!link.error && typeof link.data?.intake_submission_id === 'string') {
+      const review = await supabase.from('patient_intake_reviews').select('outcome').eq('submission_id', link.data.intake_submission_id)
+        .eq('patient_id', patientId).order('version', { ascending: false }).limit(1).maybeSingle()
+      if (!review.error) {
+        const outcome = review.data?.outcome
+        intakeReviewStatus = !review.data ? 'pending' : outcome === 'needs_clarification' ? 'clarification' :
+          outcome === 'reviewed' || outcome === 'reconfirmed' ? 'recorded' : 'unavailable'
+      }
+    }
+  }
   return {
     id: r.id, version: r.version, allergies: r.allergies ?? [], allergyOther: r.allergy_other, conditions: r.conditions ?? [],
     medications: r.medications, reason: r.reason, emergencyContactName: r.emergency_contact_name, emergencyContactPhone: r.emergency_contact_phone,
     pregnancy: r.pregnancy, anticoagulants: r.anticoagulants, source: r.source, submittedAt: r.submitted_at, reviewedAt: r.reviewed_at,
+    ...(intakeReviewStatus ? { intakeReviewStatus } : {}),
   }
 })

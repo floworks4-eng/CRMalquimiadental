@@ -76,7 +76,8 @@ if (action === 'start') {
   console.log(sql('select version, name from supabase_migrations.schema_migrations order by version;'))
 } else {
   if (!inspect()?.State.Running) throw new Error('Inicia primero el contenedor SQL de Alquimia.')
-  const baseline = JSON.parse(readFileSync(join(root, 'supabase', 'migration-baseline.json'), 'utf8')).migrations
+  const manifest = JSON.parse(readFileSync(join(root, 'supabase', 'migration-baseline.json'), 'utf8'))
+  const baseline = [...manifest.migrations, ...(manifest.developmentMigrations ?? [])]
   const query = "select coalesce(json_agg(m order by version),'[]') from supabase_migrations.schema_migrations m;"
   const recorded = docker(['exec', '-i', name, 'psql', '-h', '/tmp', '-U', 'postgres', '-d', database, '-X', '-At', '-v', 'ON_ERROR_STOP=1'], query).stdout.trim()
   if (JSON.stringify(JSON.parse(recorded)) !== JSON.stringify(baseline)) throw new Error('Historial local distinto del baseline.')
@@ -89,5 +90,5 @@ if (action === 'start') {
       (not c.relrowsecurity or has_table_privilege('anon',c.oid,'SELECT') or has_table_privilege('anon',c.oid,'INSERT'))) then raise exception 'Exposición anónima o RLS desactivado'; end if;
   end $$;`)
   console.log(sql("select current_database(), (select count(*) from public.clinics) as clinics, (select count(*) from public.patients) as patients, (select count(*) from auth.users where email not like '%@alquimia.test') as unexpected_users; select to_regclass('public.ocr_documents') is null as ocr_removed, exists(select 1 from storage.buckets where id='ocr-review' and not public) as legacy_bucket_private; select count(*) as public_tables_without_rls from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='r' and not c.relrowsecurity;"))
-  console.log('27 migraciones coinciden con el historial remoto de referencia.')
+  console.log(`${manifest.migrations.length} migraciones del baseline remoto y ${manifest.developmentMigrations?.length ?? 0} migraciones locales de desarrollo verificadas; no se presupone despliegue remoto.`)
 }

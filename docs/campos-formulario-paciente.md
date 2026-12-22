@@ -1,5 +1,7 @@
 > Referencia de campos aportada por el usuario. Los campos y los añadidos de identificación fueron aprobados durante la planificación. El flujo vigente está en [el plan](plan-formulario-paciente.md): formulario ligado a una cita y paciente existente; odontograma y observaciones a cargo del profesional. Conservar las advertencias de transcripción para revisar la redacción exacta en la tarea de contratos. La aceptación electrónica requiere validación jurídica antes de publicación.
 
+> La propuesta de tipos, obligatoriedad, condiciones y conflictos está en [estados y contratos](contratos-formulario-paciente.md). Los textos transcritos aquí son referencia del papel; no sustituyen las decisiones vigentes ni resuelven las lecturas dudosas.
+
 # Alquimia Dental — Transcripción de campos de los formularios físicos
 
 **Objetivo:** inventario de textos, preguntas y campos visibles en las fotografías facilitadas, como referencia para diseñar el alta digital de pacientes nuevos.
@@ -98,7 +100,7 @@ Cada pregunta presenta las opciones **Sí / No**; cuando se lee «*Indique cual:
 ### B.3 Odontograma y observaciones
 
 42. **Odontograma** — dibujo de arcadas dentales, con piezas numeradas en notación FDI. **No es una pregunta para el paciente** en el flujo digital acordado: lo completa el odontólogo dentro de la consulta.
-43. **Observaciones:** — área grande de escritura libre. **Confirmar si debe pertenecer al odontólogo** en la aplicación; no incluir por defecto entre las preguntas del paciente.
+43. **Observaciones:** — área grande de escritura libre. En el flujo digital aprobado pertenecen al odontólogo durante la sesión; no se incluyen entre las preguntas del paciente.
 
 ### B.4 Firma y declaración
 
@@ -152,7 +154,7 @@ Esta sección es una **recomendación de diseño**, no texto impreso en las plan
 ### Reglas mínimas para implementar el formulario QR
 
 - Cada apertura debe comenzar una captura nueva, sin mostrar respuestas de otros pacientes.
-- La apertura del enlace no crea paciente; crear o asociar registro solo después del envío válido y controles antiduplicados.
+- Ni abrir ni enviar crea un paciente: el servidor asocia la declaración exclusivamente al paciente existente de la cita. Los conflictos de identidad se resuelven internamente, sin unir historias automáticamente.
 - Usar una operación pública de escritura limitada, sin acceso anónimo de lectura a historias clínicas.
 - Para Sí/No, contemplar **sin responder** (no convertir ausencia de marca en «No»).
 - Mostrar «Indique cuál» solo cuando proceda, sin perder la posibilidad de aclaraciones.
@@ -163,11 +165,11 @@ Esta sección es una **recomendación de diseño**, no texto impreso en las plan
 
 ## E. Puntos pendientes de confirmación con el Doc
 
-1. ¿La Historia Clínica fotografiada es el formulario vigente y se usan siempre ambas caras?
+1. El alcance aprobado comprende ambas caras de Historia Clínica, con odontograma y observaciones a cargo del profesional; los campos ya están aprobados.
 2. ¿La pregunta «Enfermedades pulmonares venéreas» contiene un error de impresión? ¿Qué debería decir?
 3. ¿Debe decir «Hipotensión arterial» para presión baja?
 4. ¿Cuáles preguntas son realmente obligatorias y cuáles deben depender de edad, sexo o condición clínica?
-5. ¿Quién completa el motivo de consulta, odontograma y observaciones en el flujo actual?
+5. Decisión vigente: el paciente declara el motivo de consulta; odontograma, evaluación y observaciones corresponden al odontólogo.
 6. ¿Quién firma en caso de menores de edad y qué información del tutor se exige?
 7. ¿Qué texto de declaración, protección de datos y consentimiento debe ver el paciente?
 8. ¿La firma inicial basta para la declaración médica, o existen consentimientos específicos separados para anestesia, cirugía y otros procedimientos?

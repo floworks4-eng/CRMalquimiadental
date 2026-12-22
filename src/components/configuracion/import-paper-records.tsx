@@ -2,6 +2,7 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { Camera, Upload, FileText, X } from 'lucide-react'
+import { z } from 'zod'
 import { Field } from '../ui'
 import { createPaperPatient, searchPatientPicker } from '@/server/actions/patients'
 
@@ -16,9 +17,16 @@ export function ImportPaperRecords() {
   const [phone, setPhone] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [pending, setPending] = useState(false)
+  const [uncertain, setUncertain] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState<Patient | null>(null)
   const [progress, setProgress] = useState('')
+  useEffect(() => {
+    if (!pending && !uncertain) return
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [pending, uncertain])
   useEffect(() => {
     let cancelled = false
     const timeout = setTimeout(async () => {
@@ -41,13 +49,18 @@ export function ImportPaperRecords() {
     setFiles(next); setError(''); setSaved(null)
   }
   const save = async () => {
+    if (pending || uncertain) return
     setPending(true); setError(''); setSaved(null)
     let target = patient
+    let uncertainOnError = false
     const remaining = [...files]
     try {
       if (!target && mode === 'new') {
+        uncertainOnError = true
         const result = await createPaperPatient({ fullName: name, phone })
-        if (!result.ok) { setError(result.error.message); return }
+        if (!result.ok) { uncertainOnError = false; setError(result.error.message); return }
+        if (!z.uuid().safeParse(result.data?.id).success) throw new Error('invalid patient receipt')
+        uncertainOnError = false
         target = { id: result.data.id, fullName: name }
         setPatient(target)
       }
@@ -55,15 +68,24 @@ export function ImportPaperRecords() {
       for (const file of files) {
         setProgress(`Guardando ${file.name}…`)
         const form = new FormData(); form.set('file', file)
+        uncertainOnError = true
         const response = await fetch(`/api/patients/${target.id}/files`, { method: 'POST', body: form })
         if (!response.ok) {
           const result = await response.json().catch(() => null)
-          throw new Error(result?.error ?? 'No pudimos subir la ficha. Puedes reintentar los archivos pendientes.')
+          if ([400, 401, 403, 404, 413].includes(response.status)) uncertainOnError = false
+          throw new Error(result?.error ?? 'No pudimos subir la ficha.')
         }
+        const result: unknown = await response.json()
+        if (!result || typeof result !== 'object' || !('file' in result) || !result.file || typeof result.file !== 'object' ||
+          !('id' in result.file) || !z.uuid().safeParse(result.file.id).success) throw new Error('invalid receipt')
+        uncertainOnError = false
         remaining.shift(); setFiles([...remaining])
       }
       setSaved(target)
-    } catch (e) { setError(e instanceof Error ? e.message : 'No pudimos guardar las fichas.') }
+    } catch (e) {
+      if (uncertainOnError) { setUncertain(true); setError('No se pudo confirmar la operación. Revisa el paciente y su historial antes de repetir; solicita ayuda si no puedes verificarlo.') }
+      else setError(e instanceof Error ? e.message : 'No pudimos guardar las fichas.')
+    }
     finally { setPending(false); setProgress('') }
   }
   return (
@@ -71,10 +93,10 @@ export function ImportPaperRecords() {
       <h2 id="paper-import-title" className="title-gold text-xl">Digitalizar fichas en papel</h2>
       <p className="mt-2 text-sm text-white">Elige el paciente, toma fotos de sus hojas o adjunta los archivos y guárdalos en su historial médico.</p>
       <div className="my-4 flex flex-wrap gap-2" role="group" aria-label="Destino de la ficha">
-        <button type="button" disabled={pending} className={`btn ${mode === 'existing' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={mode === 'existing'} onClick={() => { setMode('existing'); setPatient(null); setSaved(null) }}>Paciente existente</button>
-        <button type="button" disabled={pending} className={`btn ${mode === 'new' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={mode === 'new'} onClick={() => { setMode('new'); setPatient(null); setSaved(null) }}>Nuevo paciente desde papel</button>
+        <button type="button" disabled={pending || uncertain} className={`btn ${mode === 'existing' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={mode === 'existing'} onClick={() => { setMode('existing'); setPatient(null); setSaved(null) }}>Paciente existente</button>
+        <button type="button" disabled={pending || uncertain} className={`btn ${mode === 'new' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={mode === 'new'} onClick={() => { setMode('new'); setPatient(null); setSaved(null) }}>Nuevo paciente desde papel</button>
       </div>
-      <fieldset disabled={pending} className="space-y-3">
+      <fieldset disabled={pending || uncertain} className="space-y-3">
         {mode === 'existing' && <>
           <Field label="Buscar paciente" hint="Escribe al menos dos letras del nombre o su celular.">{(id) => <input id={id} className="field" value={query} onChange={(e) => { setQuery(e.target.value); setPatient(null) }} />}</Field>
           {!patient && matches.length > 0 && <ul className="rounded-xl border border-white/15 p-2">{matches.map((p) => <li key={p.id}><button type="button" className="btn btn-ghost w-full justify-start" onClick={() => { setPatient(p); setQuery(p.fullName) }}>{p.fullName}</button></li>)}</ul>}
@@ -93,6 +115,7 @@ export function ImportPaperRecords() {
         <button type="button" className="btn btn-primary" disabled={!files.length || (!patient && (mode === 'existing' || name.trim().split(/\s+/).length < 2))} onClick={save}>{pending ? progress || 'Preparando…' : `Guardar ${files.length || ''} ficha${files.length === 1 ? '' : 's'} en el historial`}</button>
       </fieldset>
       {error && <p role="alert" className="mt-3 text-sm text-bad">{error}</p>}
+      {uncertain && patient && <p className="mt-2 text-sm"><Link href={`/pacientes/${patient.id}`} className="underline">Revisar historial del paciente</Link></p>}
       {saved && <p role="status" className="mt-3 text-sm text-ok">Fichas guardadas para {saved.fullName}. <Link href={`/pacientes/${saved.id}`} className="underline">Abrir historial del paciente</Link></p>}
     </section>
   )

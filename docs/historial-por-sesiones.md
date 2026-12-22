@@ -1,5 +1,9 @@
 # Historial clínico por sesiones
 
+Actualización local de tarea 5 (03/12/2026): [evolución dental y guardado conjunto SQL](tarea-5-evolucion-dental.md). La nueva evidencia vincula notas y cambios dentales a sesión/paciente/autor y conserva `unrecorded` al quitar marcas. Permanece desactivada; las pantallas descritas abajo siguen utilizando los circuitos anteriores hasta tarea 6. La recuperación de editores está disponible como operación SQL, todavía sin interfaz.
+
+> Actualización de alcance del 24/11/2026: el nuevo circuito siempre parte de cita y paciente existentes. Preparar QR y recibir ficha no inicia sesión. Las sesiones manuales históricas se conservan, pero no se incorpora atención sin cita. Para este desarrollo prevalecen [el plan](plan-formulario-paciente.md) y [los contratos de tarea 2 para revisión](contratos-formulario-paciente.md); la propuesta inicial de abajo conserva su contexto histórico. El dictado del nuevo flujo es texto del teclado del teléfono y no requiere nuevas llamadas de transcripción.
+
 Guía de alcance y aceptación; investigación consultada el 16 de noviembre de 2026. Describe una propuesta, no funcionalidades ya terminadas.
 
 ## Punto de partida

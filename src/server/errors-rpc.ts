@@ -19,6 +19,8 @@ const MAP: Record<string, [Parameters<typeof fail>[0], string]> = {
   INVALID_TRANSITION: ['IMMUTABLE', 'Ese cambio de estado no es válido para esta cita.'],
   CONFLICT: ['CONFLICT', 'Alguien más modificó esta cita. Recarga para ver los cambios.'],
   INVALID_STATE: ['IMMUTABLE', 'Este registro ya no admite ese cambio. Recarga la página.'],
+  FOLLOWUP_QUOTE_CONFLICT: ['CONFLICT', 'La cita y su cotización no coinciden. Revisa la cita antes de iniciar.'],
+  FOLLOWUP_QUOTE_RECONCILIATION_REQUIRED: ['CONFLICT', 'La cotización de esta cita requiere conciliación antes de continuar.'],
   ALREADY_FINISHED: ['IMMUTABLE', 'Esta atención ya fue finalizada.'],
   NO_ITEMS: ['VALIDATION', 'Marca al menos un tratamiento como «Hoy» para finalizar.'],
   STOCK_SHORTAGE: ['STOCK_SHORTAGE', 'No alcanzan los insumos. Repón stock en Inventario o ajusta el plan.'],

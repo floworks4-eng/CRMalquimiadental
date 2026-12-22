@@ -12,6 +12,7 @@ import type { InvoiceStatus, PlanStatus, ToothCondition } from '@/lib/domain/cli
 
 // Datos clinicos: solo para admin y el odontologo del paciente (RLS: can_read_clinical). Recepcion nunca llega aca.
 import { readPages } from './read-pages'
+import { z } from 'zod'
 import type { DentalFinding, DentalStateEvent, DentalStateSnapshot } from '@/lib/domain/dental'
 
 const UUID = /^[0-9a-f-]{36}$/
@@ -31,6 +32,7 @@ export type Addendum = { id: string; reason: string; notes: string; createdAt: s
 export type EncounterView = {
   id: string; status: 'in_progress' | 'finished' | 'voided'; chiefComplaint: string | null; notes: string | null; startedAt: string; finishedAt: string | null
 }
+const appointmentQuoteSchema = z.object({ treatmentId: z.string().nullable(), treatmentName: z.string().nullable(), quotedPriceCents: z.number().int().nonnegative().nullable(), quoteVersion: z.number().int().positive(), applied: z.boolean(), planItemId: z.string().nullable() })
 
 type Supabase = SupabaseClient
 
@@ -49,6 +51,17 @@ export async function toothStatesOf(supabase: Supabase, patientId: string): Prom
   if (error) throw new Error('No pudimos cargar el estado dental.')
   return ((data ?? []) as { tooth_fdi: number; condition: ToothCondition; surfaces: string[]; updated_at: string; notes: string | null }[])
     .map((f) => ({ tooth: f.tooth_fdi, condition: f.condition, surfaces: f.surfaces, encounterId: '', recordedAt: f.updated_at, notes: f.notes ?? null }))
+}
+
+export async function currentDentalOf(supabase: Supabase, patientId: string): Promise<Finding[] | null> {
+  const { data, error } = await supabase.rpc('clinical_dental_projection', { p_patient: patientId })
+  if (error) throw new Error('No pudimos cargar el estado dental vigente.')
+  if (data === null) return null
+  if (!Array.isArray(data)) throw new Error('No pudimos cargar el estado dental vigente.')
+  const entries = data as { tooth: number; state: { kind: string; condition: ToothCondition | null; surfaces: string[]; notes: string | null; legacyConflict: boolean } }[]
+  if (entries.some(e => e.state.legacyConflict)) throw new Error('El estado dental requiere conciliación antes de mostrarse.')
+  return entries.filter(e => e.state.kind !== 'unrecorded' && e.state.condition !== null)
+    .map(e => ({ tooth: e.tooth, condition: e.state.condition!, surfaces: e.state.surfaces, notes: e.state.notes, encounterId: '', recordedAt: '' }))
 }
 
 type AuditState = { tooth_fdi: number; condition: ToothCondition; surfaces: string[] }
@@ -104,11 +117,16 @@ export async function getConsultaList(date: string): Promise<AppointmentCard[]> 
 
 export type ConsultaData = {
   appointment: AppointmentCard
-  patient: { id: string; fullName: string; birthDate: string | null; phone: string | null }
+  patient: { id: string; fullName: string; birthDate: string | null; phone: string | null; status?: string }
+  intakeLocalEnabled?: boolean
   anamnesis: AnamnesisView | null
   encounter: EncounterView | null
   findings: Finding[]
   toothStates: Finding[]
+  currentDental?: Finding[] | null
+  clinicalSessionId?: string | null
+  sessionNotes?: { id: string; body: string; createdAt: string }[]
+  appointmentQuote?: z.infer<typeof appointmentQuoteSchema> | null
   plan: PlanItem[]
   treatments: TreatmentOption[]
   supplies: SupplyNeed[]
@@ -126,14 +144,15 @@ export const getConsulta = cache(async (appointmentId: string): Promise<Consulta
     const [appointment] = await appointmentCards(supabase, (q) => q.eq('id', appointmentId))
     if (!appointment?.patient) return null
     const patientId = appointment.patient.id
-    const [{ data: p }, anamnesis, findings, toothStates, plan] = await Promise.all([
-      supabase.from('patients').select('id, full_name, birth_date, phone_e164').eq('id', patientId).maybeSingle(),
+    const [{ data: p }, anamnesis, findings, toothStates, currentDental, plan] = await Promise.all([
+      supabase.from('patients').select('id, full_name, birth_date, phone_e164, status').eq('id', patientId).maybeSingle(),
       getCurrentAnamnesis(patientId),
       findingsOf(supabase, patientId),
       toothStatesOf(supabase, patientId),
+      currentDentalOf(supabase, patientId),
       planOf(supabase, patientId),
     ])
-    return p ? { appointment, p, anamnesis, findings, toothStates, plan } : null
+    return p ? { appointment, p, anamnesis, findings, toothStates, currentDental, plan } : null
   }
   // El encuentro y el catálogo no necesitan el patientId resuelto por la cita.
   const [patientResult, encounterResult, treatmentResult] = await Promise.allSettled([
@@ -148,11 +167,35 @@ export const getConsulta = cache(async (appointmentId: string): Promise<Consulta
   if (treatmentResult.status === 'rejected') throw treatmentResult.reason
   const { data: e } = encounterResult.value
   const treatments = treatmentResult.value
-  const { appointment, p, anamnesis, findings, toothStates, plan } = patientData
+  const { appointment, p, anamnesis, findings, toothStates, currentDental, plan } = patientData
+  const canFinish = s.member.role === 'clinic_admin' || (s.member.role === 'dentist' && appointment.dentist.id === s.userId)
+  let appointmentQuote: z.infer<typeof appointmentQuoteSchema> | null = null
+  if (currentDental !== null && canFinish) {
+    const { data: quote, error } = await supabase.rpc('followup_appointment_quote_context', { p_appointment: appointmentId })
+    if (error) throw new Error('No pudimos comprobar la cotización de la cita.')
+    if (quote !== null) {
+      const parsed = appointmentQuoteSchema.safeParse(quote)
+      if (!parsed.success) throw new Error('No pudimos comprobar la cotización de la cita.')
+      appointmentQuote = parsed.data
+    }
+  }
   const enc = e as { id: string; status: EncounterView['status']; chief_complaint: string | null; notes: string | null; started_at: string; finished_at: string | null } | null
   const encounter: EncounterView | null = enc
     ? { id: enc.id, status: enc.status, chiefComplaint: enc.chief_complaint, notes: enc.notes, startedAt: enc.started_at, finishedAt: enc.finished_at }
     : null
+
+  let clinicalSessionId: string | null = null
+  if (currentDental !== null && encounter) {
+    let sessionQuery = supabase.from('clinical_sessions').select('id').eq('encounter_id', encounter.id).eq('patient_id', p.id)
+    if (encounter.status === 'in_progress') sessionQuery = sessionQuery.eq('status', 'open')
+    const { data: session, error } = await sessionQuery.maybeSingle()
+    if (error) throw new Error('No pudimos cargar la sesión clínica activa.')
+    clinicalSessionId = (session as { id: string } | null)?.id ?? null
+  }
+  const sessionNotes = clinicalSessionId ? await readPages<{ id: string; body: string; created_at: string }>(
+    (from, to) => supabase.from('clinical_messages').select('id, body, created_at').eq('session_id', clinicalSessionId!).eq('patient_id', p.id)
+      .order('created_at').order('id').range(from, to), 'No pudimos cargar las notas de esta sesión.',
+  ).then(rows => rows.map(row => ({ id: row.id, body: row.body, createdAt: row.created_at }))) : []
 
   // Insumos que se usarian hoy (receta x items "hoy") frente al stock disponible.
   const today = plan.filter((i) => i.status === 'in_progress')
@@ -189,15 +232,20 @@ export const getConsulta = cache(async (appointmentId: string): Promise<Consulta
   }
 
   const role = s.member.role
-  const pr = p as { id: string; full_name: string; birth_date: string | null; phone_e164: string | null }
+  const pr = p as { id: string; full_name: string; birth_date: string | null; phone_e164: string | null; status?: string }
+  let intakeLocalEnabled = false
+  try {
+    const allowedHost = (url: string) => ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)
+    intakeLocalEnabled = process.env.INTAKE_LOCAL_ENABLED === '1' && allowedHost(process.env.NEXT_PUBLIC_SITE_URL ?? '') && allowedHost(process.env.NEXT_PUBLIC_SUPABASE_URL ?? '')
+  } catch { /* No habilitar el formulario si falta configuración local. */ }
   return {
     appointment,
-    patient: { id: pr.id, fullName: pr.full_name, birthDate: pr.birth_date, phone: pr.phone_e164 },
-    anamnesis, encounter, findings, toothStates,
+    patient: { id: pr.id, fullName: pr.full_name, birthDate: pr.birth_date, phone: pr.phone_e164, status: pr.status }, intakeLocalEnabled,
+    anamnesis, encounter, findings, toothStates, currentDental, clinicalSessionId, sessionNotes, appointmentQuote,
     // Lo pendiente del paciente + lo que se hizo en esta atencion.
     plan: plan.filter((i) => i.status !== 'done' || (encounter && i.completedEncounterId === encounter.id)),
     treatments, supplies, invoice, addenda,
-    canFinish: role === 'clinic_admin' || (role === 'dentist' && appointment.dentist.id === s.userId),
+    canFinish,
     canDiscount: role === 'clinic_admin',
   }
 })
@@ -213,6 +261,7 @@ export type PatientFile = { id: string; kind: 'photo' | 'document'; mime: string
 export type PatientClinical = {
   anamnesis: AnamnesisView | null; findings: Finding[]; toothStates: Finding[]; pending: PlanItem[]; history: EncounterHistoryItem[]
   toothStateHistory: DentalStateEvent[]; toothStateHistoryAvailable: boolean
+  currentDental?: Finding[] | null
   notes: ClinicalNote[]; anamnesisVersions: AnamnesisVersion[]; files: PatientFile[]
 }
 
@@ -243,10 +292,11 @@ export const getPatientClinical = cache(async (patientId: string): Promise<Patie
     }))
     return signedBatches.flat()
   }
-  const [anamnesis, findings, toothStates, toothStateHistory, plan, { data: enc }, { data: notes }, { data: versions }, filesWithUrls] = await Promise.all([
+  const [anamnesis, findings, toothStates, currentDental, toothStateHistory, plan, { data: enc }, { data: notes }, { data: versions }, filesWithUrls] = await Promise.all([
     getCurrentAnamnesis(patientId),
     findingsOf(supabase, patientId),
     toothStatesOf(supabase, patientId),
+    currentDentalOf(supabase, patientId),
     toothStateHistoryAvailable ? toothStateHistoryOf(supabase, patientId) : Promise.resolve([]),
     planOf(supabase, patientId),
     supabase.from('encounters')
@@ -287,7 +337,7 @@ export const getPatientClinical = cache(async (patientId: string): Promise<Patie
   })
   const clean = (l: string[] | null, none: string) => (l ?? []).filter((x) => x !== none)
   return {
-    anamnesis, findings, toothStates, toothStateHistory, toothStateHistoryAvailable, pending: plan.filter((i) => i.status !== 'done'), history,
+    anamnesis, findings, toothStates, currentDental, toothStateHistory, toothStateHistoryAvailable, pending: plan.filter((i) => i.status !== 'done'), history,
     notes: ((notes ?? []) as unknown as { id: string; noted_on: string; body: string; source: 'staff' | 'import'; created_at: string; author: { full_name: string } | null }[])
       .map((n) => ({ id: n.id, notedOn: n.noted_on, body: n.body, source: n.source, createdAt: n.created_at, author: n.author?.full_name ?? '—' })),
     anamnesisVersions: ((versions ?? []) as unknown as {
@@ -298,7 +348,9 @@ export const getPatientClinical = cache(async (patientId: string): Promise<Patie
       const co = clean(v.conditions, 'Ninguno')
       return {
         id: v.id, version: v.version, submittedAt: v.submitted_at, source: v.source, author: v.author?.full_name ?? '—',
-        summary: [`Alergias: ${al.join(', ') || 'ninguna'}`, `Antecedentes: ${co.join(', ') || 'ninguno'}`, v.medications && `Medicamentos: ${v.medications}`].filter(Boolean).join(' · '),
+        summary: v.source === 'patient_intake' ? 'Declaración del paciente; consulta las respuestas y su revisión en la cita asociada.' :
+          [`Alergias: ${al.join(', ') || (v.allergies?.includes('Ninguna') ? 'ninguna (registrado)' : 'sin registrar')}`,
+            `Antecedentes: ${co.join(', ') || (v.conditions?.includes('Ninguno') ? 'ninguno (registrado)' : 'sin registrar')}`, v.medications && `Medicamentos: ${v.medications}`].filter(Boolean).join(' · '),
       }
     }),
     files: filesWithUrls,

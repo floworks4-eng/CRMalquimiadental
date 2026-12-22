@@ -172,3 +172,40 @@ describe('permisos', () => {
     await expect(rows(db, { uid: ID.reception }, "update public.wa_conversations set mode = 'bot'")).rejects.toThrow(/permission denied/)
   })
 })
+
+describe('contacto antes de agendar y aviso al doctor', () => {
+  it('guarda nombre y edad en el CRM y la reserva reutiliza ese mismo paciente', async () => {
+    const phone = '+59170000111'
+    const first = await inbound(phone, 'quiero una cita')
+    await call('public.bot_save_contact($1, $2, $3)', [first.conversationId, 'Ana Torrez', 34])
+    const saved = await one('select full_name, birth_date::text as birth from public.patients where clinic_id = $1 and phone_e164 = $2', [ID.clinic, phone])
+    expect(saved.full_name).toBe('Ana Torrez')
+    expect(String(saved.birth).slice(0, 4)).toBe(String(new Date().getFullYear() - 34))
+
+    await propose(first.conversationId, 'book', at('10:00'), 'Ana Torrez')
+    const yes = await inbound(phone, 'sí, confirmo')
+    await confirm(first.conversationId, yes.messageId)
+    await finish(yes.messageId)
+    const count = await one('select count(*)::int as n from public.patients where clinic_id = $1 and phone_e164 = $2', [ID.clinic, phone])
+    expect(count.n).toBe(1)
+  })
+
+  it('rechaza un nombre sin apellido o una edad imposible', async () => {
+    const conv = await inbound('+59170000222', 'hola')
+    await expect(call('public.bot_save_contact($1, $2, $3)', [conv.conversationId, 'Ana', 30])).rejects.toThrow('NAME_REQUIRED')
+    await expect(call('public.bot_save_contact($1, $2, $3)', [conv.conversationId, 'Ana Torrez', 200])).rejects.toThrow('INVALID_PAYLOAD')
+  })
+
+  it('avisa al correo del doctor una sola vez y solo en reclamos, urgencias y consultas clínicas', async () => {
+    await db.query("update public.bot_settings set doctor_email = 'doctor@example.com' where clinic_id = $1", [ID.clinic])
+    const conv = await inbound('+59170000333', 'me cobraron de más')
+    const complaint = await call<string>('public.bot_handoff($1, $2, $3, $4)', [conv.conversationId, 'complaint', 'high', 'Me cobraron de más'])
+    const alert = await call<{ to: string; kind: string } | null>('public.bot_case_alert($1)', [complaint])
+    expect(alert).toMatchObject({ to: 'doctor@example.com', kind: 'complaint' })
+    expect(await call('public.bot_case_alert($1)', [complaint])).toBeNull()
+
+    const other = await inbound('+59170000444', 'quiero reagendar')
+    const appointment = await call<string>('public.bot_handoff($1, $2, $3, $4)', [other.conversationId, 'appointment', 'normal', 'Cambio de hora'])
+    expect(await call('public.bot_case_alert($1)', [appointment])).toBeNull()
+  })
+})

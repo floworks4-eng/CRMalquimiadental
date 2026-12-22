@@ -9,11 +9,11 @@ const dir = join(process.cwd(), 'supabase')
 const read = (p: string) => readFileSync(join(dir, p), 'utf8')
 
 // Las migraciones se aplican en orden, igual que `supabase db reset`.
-export async function createDb({ seed = true } = {}) {
+export async function createDb({ seed = true, through }: { seed?: boolean; through?: string } = {}) {
   const db = new PGlite({ extensions: { btree_gist, citext, pgcrypto } })
   await db.exec(read('tests/supabase-shim.sql'))
   await db.exec('set search_path = public, extensions')
-  for (const f of readdirSync(join(dir, 'migrations')).filter((f) => f.endsWith('.sql')).sort()) await db.exec(read(`migrations/${f}`))
+  for (const f of readdirSync(join(dir, 'migrations')).filter((f) => f.endsWith('.sql') && (!through || f <= through)).sort()) await db.exec(read(`migrations/${f}`))
   if (seed) await db.exec(read('seed.dev.sql'))
   return db
 }

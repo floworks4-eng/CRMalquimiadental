@@ -9,6 +9,8 @@ const PUBLIC_PREFIXES = ['/login', '/recuperar', '/configuracion-inicial', '/pre
 export async function proxy(request: NextRequest) {
   if (!hasSupabaseEnv()) return NextResponse.next() // sin Supabase cada pagina muestra como configurarlo
   const path = request.nextUrl.pathname
+  if (request.method === 'GET' && path === '/formulario-paciente') return NextResponse.next()
+  if (request.method === 'POST' && ['/api/public/intake/context', '/api/public/intake/submit'].includes(path)) return NextResponse.next()
   // Educational static preview and attribution never access a user session.
   if (path === '/preview/dental' || path === '/models/ATTRIBUTION.md' || path === '/models/manifest.json' || path === '/api/health' || path.startsWith('/api/bot/')) return NextResponse.next() // el bot se autentica con su token
   const { response, claims } = await updateSession(request)

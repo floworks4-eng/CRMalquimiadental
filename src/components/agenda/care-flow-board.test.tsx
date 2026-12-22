@@ -48,6 +48,11 @@ afterEach(() => {
 })
 
 describe('flujo de atención', () => {
+  it('destaca al paciente nuevo y enlaza su cita en espera a la preparación', () => {
+    render(<ActiveCareQueue role="dentist" userId="dentist" appointments={[{ ...appointment, status: 'checked_in', patient: { id: 'patient', fullName: 'Paciente ficticio', status: 'new' } }]} />)
+    expect(screen.getByText('Paciente nuevo')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Preparar evaluación' }).getAttribute('href')).toBe('/consulta/appointment')
+  })
   it('envía el check-in con la versión de la cita y conserva Por llegar si el servidor rechaza el cambio', async () => {
     mocks.arrival.mockResolvedValue({ ok: false, error: { code: 'CONFLICT', message: 'La cita cambió.' } })
     render(<CareFlowBoard role="reception" appointments={[appointment]} />)

@@ -4,6 +4,7 @@ import { formatBs } from '@/lib/domain/money'
 import { normalizeName } from '@/lib/domain/text'
 import { addDays, localDate, todayLaPaz } from '@/lib/domain/time'
 import { MESSAGES, amountsIn, isClearYes, parseInbound, reviewReply, triage, type Escalation } from './rules'
+import { sendDoctorAlert, type DoctorAlert } from './mail'
 
 export type BotDb = { rpc: (fn: string, args: Record<string, unknown>) => Promise<unknown> }
 type TurnState = {
@@ -163,6 +164,18 @@ async function reply(db: BotDb, messageId: string, text: string | null, agent: s
   }
 }
 
+/** Abre el caso. Si requiere al doctor, le escribe al correo; un fallo de correo nunca corta la respuesta al paciente. */
+async function openCase(db: BotDb, args: { p_conversation: string; p_kind: string; p_priority: string; p_summary: string }) {
+  const caseId = (await db.rpc('bot_handoff', args)) as string
+  try {
+    const alert = (await db.rpc('bot_case_alert', { p_case: caseId })) as DoctorAlert | null
+    if (alert) await sendDoctorAlert(alert)
+  } catch (e) {
+    console.error('bot', 'aviso al doctor', (e as Error).message)
+  }
+  return caseId
+}
+
 /** Urgencia, reclamo, pedido de persona o baja: texto fijo (o silencio) y, salvo la baja, pasa a una persona. */
 async function escalate(db: BotDb, messageId: string, kind: Escalation, summary: string) {
   const state = await turnState(db, messageId)
@@ -172,7 +185,7 @@ async function escalate(db: BotDb, messageId: string, kind: Escalation, summary:
     await db.rpc('bot_opt_out', { p_conversation: state.conversationId })
     return reply(db, messageId, MESSAGES.optOut, 'baja')
   }
-  await db.rpc('bot_handoff', {
+  await openCase(db, {
     p_conversation: state.conversationId,
     p_kind: kind,
     p_priority: kind === 'emergency' ? 'urgent' : kind === 'complaint' ? 'high' : 'normal',
@@ -225,6 +238,17 @@ export const actions = {
 
   async catalog(db: BotDb) {
     return { ok: true, ...describeCatalog(await catalog(db)) }
+  },
+
+  /** Nombre y edad del paciente: se guardan en el CRM antes de agendar. */
+  contact(db: BotDb, body: unknown) {
+    const p = turnRef.extend({ name: z.string().min(3).max(120), age: optional(z.coerce.number().int().min(0).max(120)) }).parse(body)
+    return tool(async () => {
+      const state = await turnState(db, p.messageId)
+      if (!state || state.conversationId !== p.conversationId) throw new Error('NOT_FOUND')
+      await db.rpc('bot_save_contact', { p_conversation: p.conversationId, p_name: p.name, p_age: p.age ?? null })
+      return { guardado: true, instruccion: 'Datos guardados en el CRM. Siga con la cita sin volver a pedirlos.' }
+    })
   },
 
   slots(db: BotDb, body: unknown) {
@@ -295,8 +319,8 @@ export const actions = {
   handoff(db: BotDb, body: unknown) {
     const p = turnRef.extend({ kind: KIND, summary: z.string().min(1).max(1000) }).parse(body)
     return tool(async () => {
-      await db.rpc('bot_handoff', { p_conversation: p.conversationId, p_kind: p.kind, p_priority: ['emergency', 'complaint'].includes(p.kind) ? 'high' : 'normal', p_summary: p.summary })
-      return { derivado: true, instruccion: 'Avise brevemente que ya avisó al equipo. No prometa plazos y siga ayudando con la agenda.' }
+      await openCase(db, { p_conversation: p.conversationId, p_kind: p.kind, p_priority: ['emergency', 'complaint'].includes(p.kind) ? 'high' : 'normal', p_summary: p.summary })
+      return { derivado: true, instruccion: 'Indique brevemente que la solicitud quedó registrada para revisión. No afirme que alguien recibió un aviso ni prometa plazos; siga ayudando con la agenda.' }
     })
   },
 
@@ -310,7 +334,7 @@ export const actions = {
     const upcoming = (await db.rpc('bot_appointments', { p_conversation: state.conversationId })) as unknown[]
     const violation = reviewReply(p.text, { allowedAmounts, executedThisTurn: state.executedThisTurn, pendingProposal: state.pendingProposal, hasAppointments: upcoming.length > 0 })
     if (!violation) return reply(db, p.messageId, p.text, p.agent)
-    await db.rpc('bot_handoff', {
+    await openCase(db, {
       p_conversation: state.conversationId,
       p_kind: violation === 'false_booking' ? 'appointment' : violation === 'unknown_price' ? 'billing' : 'clinical',
       p_priority: 'high',
@@ -324,7 +348,7 @@ export const actions = {
     const p = z.object({ messageId: uuid, reason: z.string().max(500).default('Error en el flujo') }).parse(body)
     const state = await turnState(db, p.messageId)
     if (!state) return { send: false as const }
-    await db.rpc('bot_handoff', { p_conversation: state.conversationId, p_kind: 'technical', p_priority: 'high', p_summary: `${p.reason}. Consulta: ${state.text}`.slice(0, 1000) })
+    await openCase(db, { p_conversation: state.conversationId, p_kind: 'technical', p_priority: 'high', p_summary: `${p.reason}. Consulta: ${state.text}`.slice(0, 1000) })
     return reply(db, p.messageId, MESSAGES.failure, 'falla')
   },
 

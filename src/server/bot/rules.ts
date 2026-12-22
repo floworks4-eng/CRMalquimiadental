@@ -124,10 +124,10 @@ export function reviewReply(text: string, ctx: { allowedAmounts: number[]; execu
 
 export const MESSAGES = {
   emergency: (phone: string) =>
-    `Lo que describe puede ser una urgencia. Por favor acuda *ahora* a un servicio de emergencias o llame a su número local de emergencias; no espere una respuesta por este medio. Ya avisé al equipo de la clínica${phone ? ` y también puede llamar al ${phone}` : ''}.`,
-  complaintAck: 'Recibimos su mensaje. Lo pasé directamente al equipo de la clínica para que una persona lo atienda.',
-  human: 'Con gusto. Ya avisé al equipo para que una persona continúe esta conversación.',
+    `Lo que describe puede ser una urgencia. Por favor acuda *ahora* a un servicio de emergencias o llame a su número local de emergencias; no espere una respuesta por este medio. Su solicitud quedó registrada${phone ? `; también puede llamar a la clínica al ${phone}` : ''}.`,
+  complaintAck: 'Recibimos su mensaje y su solicitud quedó registrada para revisión.',
+  human: 'Con gusto. Su solicitud quedó registrada para revisión por el equipo.',
   optOut: 'Entendido, no le enviaremos más recordatorios ni seguimientos. Si nos vuelve a escribir, con gusto le atendemos.',
-  failure: 'Disculpe, tuve un inconveniente para responder. Ya avisé al equipo para que le atienda una persona.',
-  blocked: 'Prefiero que el equipo le confirme ese dato para no darle información equivocada. Ya les pasé su consulta.',
+  failure: 'Disculpe, tuve un inconveniente para responder. Su solicitud quedó registrada para revisión.',
+  blocked: 'Prefiero que el equipo confirme ese dato para no darle información equivocada. Su consulta quedó registrada para revisión.',
 } as const

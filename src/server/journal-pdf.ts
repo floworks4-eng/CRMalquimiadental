@@ -143,6 +143,8 @@ export async function buildJournalPdf(patient: string, sessions: ExportSession[]
   )
   if (a)
     text('Información declarada: requiere valoración profesional. No se interpreta un campo vacío como un resultado negativo.', 8, muted)
+  if (a?.source === 'patient_intake')
+    text('Las respuestas detalladas de la ficha inicial y su revisión no se incluyen en este resumen; consúltalas en la cita asociada.', 8, muted)
   for (const group of RECORD_GROUPS) {
     section(group.title)
     if (e) text(`Revisión: ${e.author} · ${formatted(e.createdAt)}`, 8, muted)

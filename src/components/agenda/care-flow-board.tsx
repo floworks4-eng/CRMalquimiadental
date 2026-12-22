@@ -228,7 +228,8 @@ function CareFlowCard({
   canReadConsultation: boolean
 }) {
   const name = a.patient?.fullName ?? 'Paciente'
-  const hasConsultation = canReadConsultation && (a.status === 'in_progress' || a.status === 'completed')
+  const newPatientWaiting = a.patient?.status === 'new' && a.status === 'checked_in'
+  const hasConsultation = canReadConsultation && (a.status === 'in_progress' || a.status === 'completed' || newPatientWaiting)
   return (
     <article className="rounded-lg border border-white/10 bg-ink-2 p-2.5 shadow-sm" aria-label={name} aria-busy={busy}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
@@ -244,6 +245,7 @@ function CareFlowCard({
           {formatTime(a.startsAt)}
         </time>
       </div>
+      {a.patient?.status === 'new' && <p className="mt-1 text-xs font-semibold text-gold-soft">Paciente nuevo</p>}
       <p className="mt-1 break-words text-xs text-muted">
         {a.dentist.fullName} · {a.cabinet.name}
       </p>
@@ -272,7 +274,7 @@ function CareFlowCard({
           prefetch={false}
           className="inline-flex min-h-11 items-center text-xs text-gold-soft hover:underline"
         >
-          {a.status === 'completed' ? 'Ver atención' : 'Abrir consulta'}
+          {a.status === 'completed' ? 'Ver atención' : newPatientWaiting ? 'Preparar evaluación' : 'Abrir consulta'}
         </Link>
       )}
       {error && (

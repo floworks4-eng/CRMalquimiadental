@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createHash, randomUUID } from 'node:crypto'
 import { createClient } from '@/server/supabase/server'
-import { createAdminClient } from '@/server/supabase/admin'
 import { getSession } from '@/server/auth/session'
 import { can } from '@/server/auth/permissions'
 
@@ -44,14 +43,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { error: uploadError } = await supabase.storage.from('clinical').upload(path, bytes, { contentType: raw.type, cacheControl: '3600', upsert: false })
   if (uploadError) return NextResponse.json({ error: 'No se pudo guardar el archivo.' }, { status: 500 })
 
-  const { data: saved, error: fileError } = await supabase.from('patient_files').insert({
-    clinic_id: session.member.clinicId, patient_id: patientId, kind: raw.type === 'application/pdf' ? 'document' : 'photo',
-    storage_path: path, mime: raw.type, size_bytes: raw.size, sha256: hash, uploaded_by: session.userId,
-  }).select('id, kind, mime, size_bytes, storage_path, created_at').single()
-  if (fileError || !saved) {
-    await createAdminClient().storage.from('clinical').remove([path])
-    return NextResponse.json({ error: 'El archivo se subió, pero no se pudo registrar en la ficha.' }, { status: 500 })
-  }
+  const uncertain = () => NextResponse.json({ error: 'No se pudo confirmar el registro. Revisa el historial antes de repetir.', code: 'UPLOAD_UNCERTAIN' }, { status: 503 })
+  let saved
+  try {
+    const result = await supabase.from('patient_files').insert({
+      clinic_id: session.member.clinicId, patient_id: patientId, kind: raw.type === 'application/pdf' ? 'document' : 'photo',
+      storage_path: path, mime: raw.type, size_bytes: raw.size, sha256: hash, uploaded_by: session.userId,
+    }).select('id, kind, mime, size_bytes, storage_path, created_at').single()
+    // A transport failure can hide a committed metadata row. Retain the object.
+    if (result.error || !result.data) return uncertain()
+    saved = result.data
+  } catch { return uncertain() }
 
   const { data: signed } = await supabase.storage.from('clinical').createSignedUrl(path, 3600)
   return NextResponse.json({ file: { id: saved.id, kind: saved.kind, mime: saved.mime, sizeBytes: saved.size_bytes, createdAt: saved.created_at, url: signed?.signedUrl ?? null } }, { status: 201 })
