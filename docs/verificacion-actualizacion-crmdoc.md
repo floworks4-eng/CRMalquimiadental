@@ -1,0 +1,9 @@
+# Verificación aislada de actualización de CRMdoc
+
+Inventario remoto consultado el 22 de diciembre de 2026: 30 versiones y nombres registrados. El repositorio incluye 73 migraciones; las 43 restantes incluyen versiones anteriores a las últimas ya registradas. La versión `20261204000000` corresponde a WhatsApp y la clínica usa `20261204000001`.
+
+La prueba `node scripts/test-production-upgrade-isolated.mjs` crea exclusivamente un contenedor PostgreSQL nuevo, sin puertos publicados, usando la imagen ya instalada `public.ecr.aws/supabase/postgres:17.6.1.167`. Aplica primero las migraciones del inventario, carga `seed.dev.sql` ficticio y aplica las pendientes por versión; después elimina solo el contenedor propio. Compara campos de pacientes y citas ficticias y conteos de sesiones y facturas. Comprueba que la compuerta clínica quede desactivada, que las funciones y tablas existan, y que las tablas `patient_intake_*` tengan RLS y no den SELECT ni INSERT a `anon`.
+
+Esta prueba **no utiliza ni copia datos reales**, no demuestra ausencia de diferencias de esquema no registradas ni prueba una restauración, el despliegue HTTP o los flujos clínicos y financieros contra producción. El archivo de inventario es una instantánea, no un historial autoritativo: consultar el historial remoto de nuevo antes de planificar una actualización. Deben comprobarse un respaldo recuperable, el esquema real, disponibilidad de la clínica, bloqueos, compatibilidad y reversión antes de aplicar migraciones reales.
+
+El formulario sigue limitado a loopback y definiciones ficticias; ejecutar las migraciones no lo publica. Para acceso público faltan una configuración segura del hosting y antiabuso, una versión del formulario que corresponda al piloto y verificación de punta a punta de las dos interfaces. No activar la compuerta en la base real sin el circuito e infraestructura preparados.
