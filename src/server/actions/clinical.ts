@@ -135,7 +135,7 @@ export async function removePlanItem(id: string): Promise<ActionResult> {
   return ok(undefined)
 }
 
-export type FinishResult = { invoiceId: string | null; number: string | null; totalCents: number; paidCents: number; balanceCents: number }
+export type FinishResult = { invoiceId: string | null; number: string | null; totalCents: number; paidCents: number; balanceCents: number; pendingSupplyCount?: number }
 export type Shortage = { item: string; unit: string; need: number; available: number }
 
 /** Cierre atomico (factura, pago, stock, cita). Si faltan insumos devuelve STOCK_SHORTAGE con la lista. */
@@ -161,9 +161,9 @@ export async function finishEncounter(input: unknown): Promise<ActionResult<Fini
       p_amount: d.amountCents, p_discount: d.discountCents, p_reason: d.discountReason ?? null, p_reference: d.reference ?? null,
     })
     if (unified.error) return rpcError(unified.error.message, unified.error.code, unified.error.details)
-    const r = unified.data as { invoiceId: string | null; invoiceNumber: string | null; totalCents: number; paidCents: number; balanceCents: number }
+    const r = unified.data as { invoiceId: string | null; invoiceNumber: string | null; totalCents: number; paidCents: number; balanceCents: number; pendingSupplyCount: number }
     revalidatePath('/consulta'); revalidatePath('/caja'); revalidatePath('/inventario'); revalidatePath('/agenda')
-    return ok({ invoiceId: r.invoiceId, number: r.invoiceNumber, totalCents: r.totalCents, paidCents: r.paidCents, balanceCents: r.balanceCents })
+    return ok({ invoiceId: r.invoiceId, number: r.invoiceNumber, totalCents: r.totalCents, paidCents: r.paidCents, balanceCents: r.balanceCents, pendingSupplyCount: r.pendingSupplyCount })
   }
   if (error) {
     if (error.message === 'STOCK_SHORTAGE') {

@@ -38,6 +38,24 @@ describe('strict intake contract', () => {
     expect(validate({ ...payload(), formVersion: 'other' })).toBe(false)
     expect(validate({ ...payload(), acceptance: { ...payload().acceptance, accepted: false } })).toBe(false)
   })
+  it('counts Unicode code points like PostgreSQL for names and clinical text', () => {
+    const symbol = '𝒜', p = payload()
+    const given = symbol.repeat(80), family = symbol.repeat(39)
+    const identity = { ...p.identification, givenNames: given, familyNames: family, identityDocument: symbol.repeat(40) }
+    const acceptance = { ...p.acceptance, signer: { givenNames: given, familyNames: family, identityDocument: identity.identityDocument } }
+    const clinicalAnswers = { fixtureQuestion: { value: 'yes', detail: symbol.repeat(1000) }, fixtureDetail: symbol.repeat(20) }
+    const complete = { ...p, identification: identity, acceptance, clinicalAnswers }
+    expect(validate(complete)).toBe(true)
+    expect(validate({ ...complete, identification: { ...identity, givenNames: symbol.repeat(81) }, acceptance: { ...acceptance, signer: { ...acceptance.signer, givenNames: symbol.repeat(81) } } })).toBe(false)
+    expect(validate({ ...complete, identification: { ...identity, familyNames: symbol.repeat(40) }, acceptance: { ...acceptance, signer: { ...acceptance.signer, familyNames: symbol.repeat(40) } } })).toBe(false)
+    expect(validate({ ...complete, identification: { ...identity, identityDocument: symbol.repeat(41) }, acceptance: { ...acceptance, signer: { ...acceptance.signer, identityDocument: symbol.repeat(41) } } })).toBe(false)
+    expect(validate({ ...complete, clinicalAnswers: { ...clinicalAnswers, fixtureDetail: symbol.repeat(21) } })).toBe(false)
+    expect(validate({ ...complete, clinicalAnswers: { ...clinicalAnswers, fixtureQuestion: { value: 'yes', detail: symbol.repeat(1001) } } })).toBe(false)
+  })
+  it('rejects a representative relationship containing only whitespace', () => {
+    const p = payload(), rep = { givenNames: 'Otra', familyNames: 'Persona', relationship: ' ', representationReason: 'Motivo ficticio' }
+    expect(validate({ ...p, identification: { ...p.identification, representative: rep }, acceptance: { ...p.acceptance, signerRole: 'representative', signer: { givenNames: rep.givenNames, familyNames: rep.familyNames } } })).toBe(false)
+  })
 })
 describe('bounded strict JSON', () => {
   it('rejects duplicate keys including escaped equivalents', () => {

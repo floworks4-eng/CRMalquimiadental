@@ -18,6 +18,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { id } = await params
   const access = await journalAccess(request, id)
   if (access.response) return access.response
+  // Do not upload an object that the active clinical circuit cannot attach.
+  // The database trigger remains the final guard if the gate changes later.
+  const { data: legacyAllowed, error: gateError } = await access.db.rpc('clinical_legacy_journal_allowed')
+  if (gateError || legacyAllowed !== true) return Response.json({ error: 'Los adjuntos requieren el circuito clínico protegido.' }, { status: 409 })
   if (Number(request.headers.get('content-length')) > MAX + 100000)
     return Response.json({ error: 'Usa un archivo de hasta 3 MB.' }, { status: 413 })
   const form = await request.formData().catch(() => null)
@@ -94,7 +98,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .select('id')
     .single()
   if (error) {
-    await createAdminClient().storage.from('clinical').remove([path])
+    // Only a confirmed database rollback makes deleting the uploaded object safe.
+    // A transport failure may hide a committed metadata row, so retain the object
+    // for reconciliation rather than silently breaking that row.
+    if (error.code === 'P0001' && error.message === 'CLINICAL_EDITOR_REQUIRED')
+      await createAdminClient().storage.from('clinical').remove([path])
     return journalFailure()
   }
   return Response.json({ file: data }, { status: 201 })

@@ -135,6 +135,10 @@
     },
     {
       "version": "20261204000000",
+      "name": "whatsapp_bot"
+    },
+    {
+      "version": "20261204000001",
       "name": "unified_care_start"
     },
     {
@@ -148,6 +152,146 @@
     {
       "version": "20261204030000",
       "name": "dental_projection_read"
+    },
+    {
+      "version": "20261208000000",
+      "name": "bot_sin_tratamiento"
+    },
+    {
+      "version": "20261208010000",
+      "name": "panel_agente"
+    },
+    {
+      "version": "20261219212228",
+      "name": "guard_legacy_journal_sessions"
+    },
+    {
+      "version": "20261220003424",
+      "name": "intake_review_context"
+    },
+    {
+      "version": "20261220003954",
+      "name": "intake_review_resolution"
+    },
+    {
+      "version": "20261220005315",
+      "name": "local_followup_proposals"
+    },
+    {
+      "version": "20261220010552",
+      "name": "followup_booking_actor"
+    },
+    {
+      "version": "20261220012055",
+      "name": "intake_first_reconfirmation"
+    },
+    {
+      "version": "20261220012248",
+      "name": "intake_phone_normalization_guard"
+    },
+    {
+      "version": "20261220012543",
+      "name": "separate_intake_residence"
+    },
+    {
+      "version": "20261220013802",
+      "name": "followup_after_finish"
+    },
+    {
+      "version": "20261221012522",
+      "name": "followup_quote_versions"
+    },
+    {
+      "version": "20261221013049",
+      "name": "followup_appointment_quote_context"
+    },
+    {
+      "version": "20261221013824",
+      "name": "intake_bolivia_area_codes"
+    },
+    {
+      "version": "20261221023842",
+      "name": "apply_confirmed_followup_quote"
+    },
+    {
+      "version": "20261221024442",
+      "name": "guard_followup_quote_finish"
+    },
+    {
+      "version": "20261221204406",
+      "name": "reconcile_confirmed_quote"
+    },
+    {
+      "version": "20261221205455",
+      "name": "unique_followup_appointment"
+    },
+    {
+      "version": "20261221205817",
+      "name": "guard_quote_replacement"
+    },
+    {
+      "version": "20261221211000",
+      "name": "serialize_clinical_gate_transition"
+    },
+    {
+      "version": "20261221214000",
+      "name": "start_runtime_fail_closed"
+    },
+    {
+      "version": "20261221220000",
+      "name": "clinical_attachment_reservation"
+    },
+    {
+      "version": "20261221223000",
+      "name": "clinical_attachment_finalize"
+    },
+    {
+      "version": "20261221230000",
+      "name": "attachment_replay_after_close"
+    },
+    {
+      "version": "20261221233000",
+      "name": "clinical_attachment_recovery"
+    },
+    {
+      "version": "20261221234000",
+      "name": "attachment_reason_consistency"
+    },
+    {
+      "version": "20261222000000",
+      "name": "intake_unicode_projection"
+    },
+    {
+      "version": "20261222001000",
+      "name": "intake_projection_source"
+    },
+    {
+      "version": "20261222002000",
+      "name": "intake_ascii_guard_collation"
+    },
+    {
+      "version": "20261222003000",
+      "name": "intake_smoking_quantity_consistency"
+    },
+    {
+      "version": "20261222004000",
+      "name": "intake_conditional_review_ack"
+    },
+    {
+      "version": "20261222005000",
+      "name": "intake_review_clarification_flags"
+    },
+    {
+      "version": "20261222006000",
+      "name": "intake_previous_history_review"
+    },
+    {
+      "version": "20261222007000",
+      "name": "intake_identity_review_alerts"
+    },
+    {
+      "version": "20261222008000",
+      "name": "guard_intake_runtime"
     }
   ]
 }

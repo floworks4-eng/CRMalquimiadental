@@ -35,7 +35,7 @@ export type AppointmentCard = {
   cancellationReason: string | null
   checkedInAt: string | null
   updatedAt: string
-  patient: { id: string; fullName: string } | null
+  patient: { id: string; fullName: string; status?: PatientStatus } | null
   dentist: { id: string; fullName: string }
   cabinet: { id: string; name: string }
   treatment: { id: string; name: string } | null

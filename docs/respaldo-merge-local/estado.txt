@@ -1,0 +1,137 @@
+M  .env.example
+A  docs/agente-whatsapp-alquimia.md
+A  docs/bot-whatsapp.md
+AM docs/integracion-formulario-whatsapp-local.md
+ M docs/tarea-6-cierre-incremento.md
+A  n8n/alquimia-agente-multiagente.json
+A  n8n/alquimia-tareas-programadas.json
+ M next.config.ts
+ M package-lock.json
+ M package.json
+A  scripts/build-n8n.mjs
+A  src/app/(app)/agente/page.tsx
+M  src/app/(app)/layout.tsx
+A  src/app/api/bot/[action]/route.ts
+ M src/app/api/patients/[id]/files/route.test.ts
+ M src/app/api/patients/[id]/files/route.ts
+ M src/app/api/patients/[id]/journal/files/route.ts
+ M src/components/agenda/care-flow-board.test.tsx
+ M src/components/agenda/care-flow-board.tsx
+A  src/components/agent/agent-view.tsx
+M  src/components/app-shell.tsx
+ M src/components/configuracion/import-paper-records.tsx
+ M src/components/consulta/consulta-dental.test.tsx
+ M src/components/consulta/consulta-view.tsx
+ M src/components/dental-atlas.test.tsx
+ M src/components/dental-atlas.tsx
+ M src/components/dental-finding-editor.tsx
+ M src/components/dental-workspace.tsx
+ M src/components/patients/anamnesis-card.tsx
+ M src/components/patients/patient-clinical.tsx
+ M src/components/patients/session-journal.tsx
+MM src/proxy.test.ts
+MM src/proxy.ts
+A  src/server/actions/agent.ts
+ M src/server/actions/clinical-editor.ts
+ M src/server/actions/clinical.ts
+A  src/server/bot/handlers.ts
+A  src/server/bot/rules.ts
+ M src/server/errors-rpc.ts
+ M src/server/intake/http.test.ts
+ M src/server/intake/http.ts
+ M src/server/intake/schema.test.ts
+ M src/server/intake/schema.ts
+ M src/server/journal-pdf.ts
+ M src/server/queries/agenda.ts
+A  src/server/queries/agent.ts
+ M src/server/queries/clinical.ts
+ M src/server/queries/patients.ts
+ M src/server/queries/query-concurrency.test.ts
+ M src/server/queries/types.ts
+MM supabase/migration-baseline.json
+A  supabase/migrations/20261204000000_whatsapp_bot.sql
+R  supabase/migrations/20261204000000_unified_care_start.sql -> supabase/migrations/20261204000001_unified_care_start.sql
+A  supabase/migrations/20261208000000_bot_sin_tratamiento.sql
+A  supabase/migrations/20261208010000_panel_agente.sql
+ M supabase/tests/intake-operations.test.ts
+ M supabase/tests/legacy-clinical-guard.test.ts
+A  supabase/tests/whatsapp-api.test.ts
+A  supabase/tests/whatsapp-bot.test.ts
+?? docs/cobertura-formulario-fixture-local.md
+?? docs/orden-bloqueos-local.md
+?? docs/progreso-trabajo-autonomo.md
+?? docs/validacion-local-tarea-11.md
+?? scripts/.autonomo-test-clinical-observations-postgres.mjs
+?? scripts/.autonomo-test-intake-http.mjs
+?? scripts/.autonomo-test-unified-finish-postgres.mjs
+?? scripts/.autonomo-test-unified-start-postgres.mjs
+?? scripts/audit-local-attachment-objects.mjs
+?? scripts/audit-local-name-normalization.mjs
+?? scripts/test-clinical-editor-two-tabs-review-stack.mjs
+?? scripts/test-clinical-editor-two-tabs.mjs
+?? scripts/test-followup-browser.mjs
+?? scripts/test-intake-qr-browser.mjs
+?? scripts/test-local-complete-flow.mjs
+?? scripts/test-local-review-http.mjs
+?? src/app/api/intake/review-context/route.ts
+?? src/app/api/intake/review-resolve/route.ts
+?? src/app/api/patients/[id]/clinical-attachments/route.test.ts
+?? src/app/api/patients/[id]/clinical-attachments/route.ts
+?? src/app/api/patients/[id]/journal/files/route.test.ts
+?? src/app/formulario-paciente/page.tsx
+?? src/components/configuracion/import-paper-records.test.tsx
+?? src/components/consulta/clinical-attachments.test.tsx
+?? src/components/consulta/clinical-attachments.tsx
+?? src/components/consulta/followup.test.tsx
+?? src/components/consulta/followup.tsx
+?? src/components/consulta/quote-reconciliation.test.tsx
+?? src/components/consulta/quote-reconciliation.tsx
+?? src/components/intake/intake-preparation.test.tsx
+?? src/components/intake/intake-preparation.tsx
+?? src/components/intake/intake-qr.tsx
+?? src/components/intake/intake-review.test.tsx
+?? src/components/intake/intake-review.tsx
+?? src/components/intake/patient-intake-form.test.tsx
+?? src/components/intake/patient-intake-form.tsx
+?? src/components/patients/anamnesis-card.test.tsx
+?? src/server/actions/followup.ts
+?? src/server/actions/intake-local.test.ts
+?? src/server/actions/intake-local.ts
+?? src/server/intake/full-contract.fixture.test.ts
+?? src/server/intake/full-contract.fixture.ts
+?? supabase/migrations/20261219212228_guard_legacy_journal_sessions.sql
+?? supabase/migrations/20261220003424_intake_review_context.sql
+?? supabase/migrations/20261220003954_intake_review_resolution.sql
+?? supabase/migrations/20261220005315_local_followup_proposals.sql
+?? supabase/migrations/20261220010552_followup_booking_actor.sql
+?? supabase/migrations/20261220012055_intake_first_reconfirmation.sql
+?? supabase/migrations/20261220012248_intake_phone_normalization_guard.sql
+?? supabase/migrations/20261220012543_separate_intake_residence.sql
+?? supabase/migrations/20261220013802_followup_after_finish.sql
+?? supabase/migrations/20261221012522_followup_quote_versions.sql
+?? supabase/migrations/20261221013049_followup_appointment_quote_context.sql
+?? supabase/migrations/20261221013824_intake_bolivia_area_codes.sql
+?? supabase/migrations/20261221023842_apply_confirmed_followup_quote.sql
+?? supabase/migrations/20261221024442_guard_followup_quote_finish.sql
+?? supabase/migrations/20261221204406_reconcile_confirmed_quote.sql
+?? supabase/migrations/20261221205455_unique_followup_appointment.sql
+?? supabase/migrations/20261221205817_guard_quote_replacement.sql
+?? supabase/migrations/20261221211000_serialize_clinical_gate_transition.sql
+?? supabase/migrations/20261221214000_start_runtime_fail_closed.sql
+?? supabase/migrations/20261221220000_clinical_attachment_reservation.sql
+?? supabase/migrations/20261221223000_clinical_attachment_finalize.sql
+?? supabase/migrations/20261221230000_attachment_replay_after_close.sql
+?? supabase/migrations/20261221233000_clinical_attachment_recovery.sql
+?? supabase/migrations/20261221234000_attachment_reason_consistency.sql
+?? supabase/migrations/20261222000000_intake_unicode_projection.sql
+?? supabase/migrations/20261222001000_intake_projection_source.sql
+?? supabase/migrations/20261222002000_intake_ascii_guard_collation.sql
+?? supabase/migrations/20261222003000_intake_smoking_quantity_consistency.sql
+?? supabase/migrations/20261222004000_intake_conditional_review_ack.sql
+?? supabase/migrations/20261222005000_intake_review_clarification_flags.sql
+?? supabase/migrations/20261222006000_intake_previous_history_review.sql
+?? supabase/migrations/20261222007000_intake_identity_review_alerts.sql
+?? supabase/migrations/20261222008000_guard_intake_runtime.sql
+?? supabase/tests/clinical-attachment-reservations.test.ts
+?? supabase/tests/followup-proposals.test.ts
+?? supabase/tests/followup-quote-billing.test.ts

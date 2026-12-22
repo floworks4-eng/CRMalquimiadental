@@ -1,0 +1,315 @@
+{
+  "name": "Alquimia · Recordatorios, seguimiento y vigilancia",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "6468b771-cb67-4b1b-ad76-f1d05c1b4c1a",
+      "name": "Cada 15 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://clinica-alquimia.vercel.app/api/bot/jobs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({}) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "dcd31293-f81e-4333-a73c-811f94908f4f",
+      "name": "Plataforma · tareas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "eeLwsaA2W9f61lYQ",
+          "name": "Alquimia Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "items",
+        "options": {}
+      },
+      "id": "02a842c0-a11d-4a74-a7c4-1ceb5ae484dd",
+      "name": "Una por envío",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f54bc38b-5483-4ab4-acd5-c4d363701b70",
+              "leftValue": "={{ $json.type }}",
+              "rightValue": "reminder",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "265ad7ef-f306-490b-ab8c-aea80b70001d",
+      "name": "¿Recordatorio?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.ycloud.com/v2/whatsapp/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ from: $json.from, to: $json.to, type: 'template', template: { name: 'recordatorio_cita', language: { code: 'es' }, components: [ { type: 'body', parameters: $json.templateParams.map(t => ({ type: 'text', text: t })) } ] } }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "5eab6bcf-3624-4f7a-a79e-be9d69c2036c",
+      "name": "YCloud · plantilla de recordatorio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "CgnA3RRYH2XYoJrX",
+          "name": "Header Auth account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.ycloud.com/v2/whatsapp/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ from: $json.from, to: $json.to, type: 'text', text: { body: $json.text } }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "9dfae432-55e8-4aaf-a19c-086d75f0d655",
+      "name": "YCloud · seguimiento",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        420
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "CgnA3RRYH2XYoJrX",
+          "name": "Header Auth account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://clinica-alquimia.vercel.app/api/bot/delivery",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ replyMessageId: $('Una por envío').item.json.replyMessageId, status: 'sent' }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "ec8c2be3-cf42-4a35-af88-d587545ef273",
+      "name": "Marcar enviado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        240
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "eeLwsaA2W9f61lYQ",
+          "name": "Alquimia Bot API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://clinica-alquimia.vercel.app/api/bot/delivery",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ replyMessageId: $('Una por envío').item.json.replyMessageId, status: 'failed' }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "7de9ab16-0d5d-4ccb-a2ec-148f00a11a35",
+      "name": "Marcar fallo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        440
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "eeLwsaA2W9f61lYQ",
+          "name": "Alquimia Bot API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Cada 15 minutos": {
+      "main": [
+        [
+          {
+            "node": "Plataforma · tareas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plataforma · tareas": {
+      "main": [
+        [
+          {
+            "node": "Una por envío",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Una por envío": {
+      "main": [
+        [
+          {
+            "node": "¿Recordatorio?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Recordatorio?": {
+      "main": [
+        [
+          {
+            "node": "YCloud · plantilla de recordatorio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "YCloud · seguimiento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YCloud · plantilla de recordatorio": {
+      "main": [
+        [
+          {
+            "node": "Marcar enviado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Marcar fallo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YCloud · seguimiento": {
+      "main": [
+        [
+          {
+            "node": "Marcar enviado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Marcar fallo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/La_Paz"
+  },
+  "pinData": {}
+}

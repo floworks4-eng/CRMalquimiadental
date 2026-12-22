@@ -10,7 +10,7 @@ import type { AppointmentCard, BookingOptions, DayBoard, CalendarBoard } from '.
 import { calendarDates, type AgendaView } from '@/lib/domain/calendar'
 
 const SELECT = `id, starts_at, ends_at, status, source, notes, cancellation_reason, checked_in_at, updated_at,
-  patient:patients(id, full_name),
+  patient:patients(id, full_name, status),
   dentist:profiles!appointments_dentist_id_fkey(id, full_name),
   cabinet:cabinets(id, name),
   treatment:treatments(id, name),
@@ -26,7 +26,7 @@ type Row = {
   cancellation_reason: string | null
   checked_in_at: string | null
   updated_at: string
-  patient: { id: string; full_name: string } | null
+  patient: { id: string; full_name: string; status?: import('./types').PatientStatus } | null
   dentist: { id: string; full_name: string }
   cabinet: { id: string; name: string }
   treatment: { id: string; name: string } | null
@@ -52,7 +52,7 @@ export async function appointmentCards(
     cancellationReason: r.cancellation_reason,
     checkedInAt: r.checked_in_at,
     updatedAt: r.updated_at,
-    patient: r.patient ? { id: r.patient.id, fullName: r.patient.full_name } : null,
+    patient: r.patient ? { id: r.patient.id, fullName: r.patient.full_name, ...(r.patient.status ? { status: r.patient.status } : {}) } : null,
     dentist: { id: r.dentist.id, fullName: r.dentist.full_name },
     cabinet: r.cabinet,
     treatment: r.treatment,

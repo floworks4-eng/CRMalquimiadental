@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { createAdminClient } from '@/server/supabase/admin'
 import { createClient } from '@/server/supabase/server'
 import { todayLaPaz } from '@/lib/domain/time'
+import { normalizeName } from '@/lib/domain/text'
 import { contractSchema, envelopeSchema, strictJson, validateSubmission } from './schema'
 
 const headers = { 'Cache-Control': 'private, no-store, max-age=0', Pragma: 'no-cache', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' }
@@ -85,14 +86,42 @@ const manageSchema = z.object({
   expectedRequestRevision: z.number().int().positive().nullable(), reason: z.string().trim().min(1).max(500).nullable(),
   supersedesSubmissionId: z.uuid().nullable().optional(),
 }).strict()
-export async function privateIntake(request: Request, operation: 'manage' | 'wait') {
+const reviewSchema = z.object({
+  appointmentId: z.uuid(), submissionId: z.uuid(), key: z.uuid(), patientRevision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  appointmentRevision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), anamnesisVersion: z.number().int().nonnegative(),
+  reviewVersion: z.number().int().nonnegative(), outcome: z.enum(['reviewed', 'reconfirmed', 'needs_clarification']), identityConfirmed: z.boolean(), answersReviewed: z.boolean(),
+  decisions: z.record(z.string().max(40), z.enum(['keep', 'apply'])), acknowledgments: z.array(z.string().max(80)).max(200), reason: z.string().trim().min(1).max(500).nullable(),
+}).strict()
+export async function privateIntake(request: Request, operation: 'manage' | 'wait' | 'review-context' | 'review-resolve') {
   try {
     localAccess(request)
     const db = await createClient(), { data: user, error: authError } = await db.auth.getUser()
     if (authError || !user.user) throw new PublicFailure('UNAUTHENTICATED', 401)
     const input = await body(request)
     let result
-    if (operation === 'wait') {
+    if (operation === 'review-resolve') {
+      const parsed = reviewSchema.safeParse(input)
+      if (!parsed.success) throw new PublicFailure('INVALID_REQUEST', 400)
+      const p = parsed.data
+      const params = { p_appointment: p.appointmentId, p_submission: p.submissionId, p_key: p.key,
+        p_patient_revision: p.patientRevision, p_appointment_revision: p.appointmentRevision, p_anamnesis_version: p.anamnesisVersion,
+        p_review_version: p.reviewVersion, p_outcome: p.outcome, p_identity_confirmed: p.identityConfirmed, p_answers_reviewed: p.answersReviewed,
+        p_decisions: p.decisions, p_acknowledgments: p.acknowledgments, p_reason: p.reason }
+      if (p.decisions.name === 'apply') {
+        // Read the immutable declaration under the caller's clinical permissions.
+        // Never accept a normalized directory name from the browser.
+        const context = await db.rpc('intake_name_projection_source', { p_appointment: p.appointmentId, p_submission: p.submissionId })
+        if (context.error?.message?.includes('INTAKE_FORBIDDEN')) throw new PublicFailure('FORBIDDEN', 403)
+        const identity = z.object({ givenNames: z.string(), familyNames: z.string() }).safeParse(context.data)
+        if (context.error || !identity.success) throw new PublicFailure('TEMPORARY_FAILURE', 503)
+        const name = normalizeName(`${identity.data.givenNames} ${identity.data.familyNames}`)
+        result = await createAdminClient().rpc('intake_review_resolve_server', { ...params, p_name_normalized: name, p_actor: user.user.id })
+      } else result = await db.rpc('intake_review_resolve', params)
+    } else if (operation === 'review-context') {
+      const parsed = z.object({ appointmentId: z.uuid(), submissionId: z.uuid() }).strict().safeParse(input)
+      if (!parsed.success) throw new PublicFailure('INVALID_REQUEST', 400)
+      result = await db.rpc('intake_review_context', { p_appointment: parsed.data.appointmentId, p_submission: parsed.data.submissionId })
+    } else if (operation === 'wait') {
       const parsed = z.object({ appointmentId: z.uuid() }).strict().safeParse(input)
       if (!parsed.success) throw new PublicFailure('INVALID_REQUEST', 400)
       result = await db.rpc('intake_wait', { p_appointment: parsed.data.appointmentId })
@@ -109,6 +138,8 @@ export async function privateIntake(request: Request, operation: 'manage' | 'wai
     }
     if (result.error) {
       if (result.error.message.includes('INTAKE_FORBIDDEN')) throw new PublicFailure('FORBIDDEN', 403)
+      if (/INTAKE_REVIEW_CONFLICT|INTAKE_REVIEW_KEY_CONFLICT|INTAKE_IDENTITY_CONFLICT/.test(result.error.message)) throw new PublicFailure('CONFLICT', 409)
+      if (/INTAKE_REVIEW_INVALID|INTAKE_REASON_REQUIRED|INTAKE_ACK_REQUIRED|INTAKE_PHONE_INVALID/.test(result.error.message)) throw new PublicFailure('VALIDATION_FAILED', 422)
       if (/INTAKE_CONFLICT|INTAKE_FORM_NOT_READY|INACTIVE_PATIENT|INVALID_INTAKE_APPOINTMENT/.test(result.error.message)) throw new PublicFailure('CONFLICT', 409)
       throw new PublicFailure('TEMPORARY_FAILURE', 503)
     }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState, useTransition } from 'react'
+import Link from 'next/link'
 import { DentalWorkspace } from './dental-workspace'
 import type { Dentition } from '@/lib/teeth'
 import { latestDentalFindings } from '@/lib/domain/dental'
@@ -72,7 +73,8 @@ export function DentalAtlas() {
     for (const f of session?.currentDental ?? latestDentalFindings(session?.findings ?? [], session?.toothStates)) result[f.tooth] = { condition: f.condition, today: f.encounterId === session?.encounter?.id }
     return result
   }, [session, appointmentId, trialMarks])
-  const editable = session?.encounter?.status === 'in_progress'
+  const unified = session?.currentDental != null
+  const editable = session?.encounter?.status === 'in_progress' && !unified
   async function mark(tooth: number, condition: ToothCondition) {
     if (!appointmentId) { setTrialMarks((m) => ({ ...m, [tooth]: { condition, today: true } })); return }
     if (!session?.encounter || !editable) return 'Inicia la atención para registrar hallazgos.'
@@ -195,6 +197,8 @@ export function DentalAtlas() {
           <strong>{session.patient.fullName}</strong> ·{' '}
           {editable
             ? 'Atención en curso · los estados se guardan en su historia clínica.'
+            : unified && session.encounter?.status === 'in_progress'
+              ? <>Atención en curso · edita notas y odontograma desde <Link className="underline" href={`/consulta/${appointmentId}`}>la consulta de esta cita</Link>.</>
             : session.encounter
               ? 'Atención cerrada · solo lectura.'
               : 'Inicia la atención para guardar hallazgos.'}
@@ -220,7 +224,7 @@ export function DentalAtlas() {
         onSurfacesChange={setSurfaces}
         disabled={pending || Boolean(appointmentId && (loading || !editable))}
         temporary={!appointmentId}
-        editingHint={appointmentId && !editable ? <>{loading ? "Cargando la atención…" : session?.encounter ? "Esta atención está cerrada. Sus registros son de solo lectura." : "Inicia la atención para guardar los hallazgos de este paciente."}{startButton}</> : undefined}
+        editingHint={appointmentId && !editable ? <>{loading ? 'Cargando la atención…' : unified && session?.encounter?.status === 'in_progress' ? 'Edita el odontograma desde la consulta vinculada.' : session?.encounter ? 'Esta atención está cerrada. Sus registros son de solo lectura.' : 'Inicia la atención para guardar los hallazgos de este paciente.'}{startButton}</> : undefined}
       />
     </div>
   )

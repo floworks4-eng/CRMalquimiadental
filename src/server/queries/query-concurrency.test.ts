@@ -152,7 +152,7 @@ function makeClient() {
     const handler = handlers.get(table)
     return handler ? handler(q) : ok(table in defaults ? defaults[table] : [], 1)
   }))
-  return { from, rpc: vi.fn(async () => ok(null)), storage: { from: bucket }, started, handlers, signed, individual, defaults }
+  return { from, rpc: vi.fn(async (name: string, params?: unknown) => { void name; void params; return ok(null) }), storage: { from: bucket }, started, handlers, signed, individual, defaults }
 }
 let db: ReturnType<typeof makeClient>
 function render<T>(fn: () => T, s: Session | null = session(), client = db) {
@@ -178,10 +178,11 @@ beforeEach(() => {
 
 it('uses the canonical projection in both views while retaining historical findings', async () => {
   db.handlers.set('encounters', q => ok(q.operations.some(([op]) => op === 'maybeSingle') ? encounter : []))
-  db.rpc.mockResolvedValue(ok([
+  const projection = [
     { tooth: 11, state: { kind: 'unrecorded', condition: null, surfaces: [], notes: null, legacyConflict: false } },
     { tooth: 16, state: { kind: 'healthy', condition: 'sano', surfaces: [], notes: null, legacyConflict: false } },
-  ]))
+  ]
+  db.rpc.mockImplementation(async (name: string) => ok(name === 'followup_appointment_quote_context' ? null : projection))
   const [consulta, ficha] = await Promise.all([render(() => getConsulta(appointmentId)), render(() => getPatientClinical(patientId))])
   expect(consulta?.findings).toHaveLength(1)
   expect(ficha?.findings).toHaveLength(1)
@@ -192,6 +193,40 @@ it('uses the canonical projection in both views while retaining historical findi
 it('fails closed when canonical projection cannot be read', async () => {
   db.rpc.mockResolvedValue({ data: null, error: { message: 'denied' } })
   await expect(render(() => getConsulta(appointmentId))).rejects.toThrow('estado dental vigente')
+})
+it('loads only the open session for the same encounter and patient when the clinical circuit is enabled', async () => {
+  db.rpc.mockImplementation(async (name: string) => ok(name === 'followup_appointment_quote_context' ? null : []))
+  db.handlers.set('clinical_sessions', () => ok({ id: 'session-fixture' }))
+  db.handlers.set('clinical_messages', () => ok([{ id: 'message-fixture', body: 'Nota ficticia', created_at: '2026-12-19T12:00:00Z' }]))
+  const result = await render(() => getConsulta(appointmentId))
+  expect(result?.clinicalSessionId).toBe('session-fixture')
+  expect(result?.sessionNotes).toEqual([{ id: 'message-fixture', body: 'Nota ficticia', createdAt: '2026-12-19T12:00:00Z' }])
+  expect(query('clinical_sessions').operations).toEqual(expect.arrayContaining([
+    ['eq', 'encounter_id', encounter.id], ['eq', 'patient_id', patientId], ['eq', 'status', 'open'],
+  ]))
+  expect(query('clinical_messages').operations).toEqual(expect.arrayContaining([['eq', 'session_id', 'session-fixture'], ['eq', 'patient_id', patientId]]))
+})
+it('fails closed if the open-session lookup fails', async () => {
+  db.rpc.mockImplementation(async (name: string) => ok(name === 'followup_appointment_quote_context' ? null : []))
+  db.handlers.set('clinical_sessions', () => ({ data: null, error: { message: 'fixture' } }))
+  await expect(render(() => getConsulta(appointmentId))).rejects.toThrow('sesión clínica activa')
+})
+it('loads the appointment quote separately from the current treatment plan', async () => {
+  const quote={treatmentId:'treatment',treatmentName:'Tratamiento ficticio',quotedPriceCents:10000,quoteVersion:2,applied:true,planItemId:'plan'}
+  db.rpc.mockImplementation(async (name: string) => ok(name === 'followup_appointment_quote_context' ? quote : []))
+  const result=await render(() => getConsulta(appointmentId))
+  expect(result?.appointmentQuote).toEqual(quote)
+  expect(result?.plan[0].priceCents).toBe(12500)
+})
+it('keeps a colleague’s read-only consultation accessible without exposing the appointment quote', async () => {
+  db.rpc.mockImplementation(async (name: string) => {
+    if (name === 'followup_appointment_quote_context') return {data:null,error:{message:'forbidden'}}
+    return ok([])
+  })
+  const result=await render(() => getConsulta(appointmentId),{...session('dentist'),userId:'colleague'})
+  expect(result?.canFinish).toBe(false)
+  expect(result?.appointmentQuote).toBeNull()
+  expect(db.rpc).not.toHaveBeenCalledWith('followup_appointment_quote_context',expect.anything())
 })
 
 describe('dashboard: concurrencia y contratos por rol', () => {
@@ -368,6 +403,17 @@ describe('consulta: dependencias por identificador y contratos clínicos', () =>
 })
 
 describe('historia: firmas dependientes solo de archivos autorizados', () => {
+  it('no convierte anamnesis vacías o declaraciones nuevas en antecedentes negativos', async () => {
+    db.defaults.encounters = []
+    db.defaults.anamnesis_versions = [
+      { ...anamnesis, id: 'old', allergies: [], conditions: [], medications: null, author: null },
+      { ...anamnesis, id: 'intake', source: 'patient_intake', allergies: [], conditions: [], medications: null, author: null },
+    ]
+    const result = await render(() => getPatientClinical(patientId))
+    expect(result?.anamnesisVersions[0].summary).toBe('Alergias: sin registrar · Antecedentes: sin registrar')
+    expect(result?.anamnesisVersions[1].summary).toContain('Declaración del paciente')
+    expect(result?.anamnesisVersions[1].summary).not.toMatch(/ningun/i)
+  })
   it('firma antes de que terminen otras lecturas; conserva orden, fallos individuales y todos los DTOs', async () => {
     const slow = deferred<Result>(), files = deferred<Result>(), signed = deferred<SignedResult>()
     db.handlers.set('clinical_notes', () => slow.promise)
@@ -526,6 +572,20 @@ describe('historia: firmas dependientes solo de archivos autorizados', () => {
 
 describe('seguridad y memoización de request con React Server real', () => {
   const readers: (() => Promise<unknown>)[] = [() => getPatientDetail(patientId), () => getCurrentAnamnesis(patientId), () => getConsulta(appointmentId), () => getPatientClinical(patientId)]
+
+  it('identifica el estado registrado de la declaración y falla de forma conservadora si no puede leerlo', async () => {
+    db.defaults.v_current_anamnesis = { ...anamnesis, source: 'patient_intake' }
+    db.defaults.anamnesis_versions = { intake_submission_id: 'submission' }
+    db.defaults.patient_intake_reviews = null
+    expect(await render(() => getCurrentAnamnesis(patientId))).toMatchObject({ source: 'patient_intake', intakeReviewStatus: 'pending' })
+    db.defaults.patient_intake_reviews = { outcome: 'reviewed' }
+    expect(await render(() => getCurrentAnamnesis(patientId))).toMatchObject({ intakeReviewStatus: 'recorded' })
+    db.defaults.patient_intake_reviews = { outcome: 'needs_clarification' }
+    expect(await render(() => getCurrentAnamnesis(patientId))).toMatchObject({ intakeReviewStatus: 'clarification' })
+    db.handlers.set('patient_intake_reviews', () => ({ data: null, error: { message: 'unavailable' } }))
+    expect(await render(() => getCurrentAnamnesis(patientId))).toMatchObject({ intakeReviewStatus: 'unavailable' })
+    for (const q of db.started.filter(q => q.table === 'patient_intake_reviews')) expect(q.operations).toContainEqual(['eq', 'patient_id', patientId])
+  })
 
   it.each(readers)('rechaza sesión ausente antes de crear cliente o ejecutar lecturas', async (read) => {
     await expect(render(read, null)).rejects.toThrow('REDIRECT:/login')

@@ -35,6 +35,7 @@ export function PatientClinicalView({
   const [selected, setSelected] = useState<number>()
   const [surfaces, setSurfaces] = useState<string[]>([])
   const [dentition, setDentition] = useState<Dentition>(child ? 'temporal' : 'permanente')
+  const unified = data.currentDental != null
   const selectedInfo = selected ? getToothInfo(selected) : undefined
 
   const handleSelectTooth = (n: number | undefined) => {
@@ -70,11 +71,11 @@ export function PatientClinicalView({
 
       <section className="glass p-5">
         <h2 className="title-gold mb-1 text-lg">Odontograma</h2>
-        <p className="mb-3 text-sm text-muted">Toca un diente para registrar o actualizar su estado.</p>
+        <p className="mb-3 text-sm text-muted">{unified ? 'Para registrar cambios dentales, abre la consulta de la cita activa.' : 'Toca un diente para registrar o actualizar su estado.'}</p>
         <DentalWorkspace
           initialView="3d"
-          onMark={saveTooth}
-          onClear={clearTooth}
+          onMark={unified ? undefined : saveTooth}
+          onClear={unified ? undefined : clearTooth}
           surfaces={surfaces}
           onSurfacesChange={setSurfaces}
           marks={marks}

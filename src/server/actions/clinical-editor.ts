@@ -16,6 +16,8 @@ const change = z.discriminatedUnion('action', [
 const scope = { patientId: id, sessionId: id }
 const schema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('context'), ...scope }).strict(),
+  z.object({ operation: z.literal('attachmentStatus'), ...scope }).strict(),
+  z.object({ operation: z.literal('attachmentAbandon'), ...scope, uploadId: id, reason, warningAcknowledged: z.literal(true) }).strict(),
   z.object({ operation: z.literal('status'), ...scope }).strict(),
   z.object({ operation: z.literal('open'), ...scope, editorId: id, key: id, sessionRevision: revision, legacyRevision: revision, reason: reason.nullable() }).strict(),
   z.object({ operation: z.literal('save'), ...scope, guardId: id, generation: revision, sessionRevision: revision, legacyRevision: revision,
@@ -37,6 +39,8 @@ export async function clinicalEditor(input: unknown): Promise<ActionResult<unkno
   let params: Record<string, unknown>
   switch (d.operation) {
     case 'context': name = 'clinical_observation_context'; params = common; break
+    case 'attachmentStatus': name = 'clinical_attachment_status'; params = common; break
+    case 'attachmentAbandon': name = 'clinical_attachment_abandon'; params = { ...common, p_upload: d.uploadId, p_reason: d.reason, p_warning_ack: d.warningAcknowledged }; break
     case 'status': name = 'clinical_editor_status'; params = common; break
     case 'open': name = 'clinical_editor_open'; params = { ...common, p_editor: d.editorId, p_key: d.key,
       p_expected_revision: d.sessionRevision, p_expected_legacy: d.legacyRevision, p_reason: d.reason }; break
