@@ -184,6 +184,19 @@ describe('reserva en un solo mensaje', () => {
     const six = '2026-12-22T18:00:00-04:00'
     for (const text of ['18:00 está bien', 'Está bien quiero a las 18:00']) expect(asksToBook(text, six, '2026-12-22'), text).toBe(true)
   })
+  it('«estaría bien … porfavor» también es un pedido', () => {
+    for (const text of ['Leonardo Rojas y estaría bien a las 15:30 porfavor', 'a las 15:30 porfa']) expect(asksToBook(text, '2026-12-24T15:30:00-04:00', today), text).toBe(true)
+  })
+  it('si da otro nombre en un número registrado, pregunta para quién es en vez de agendar o derivar', async () => {
+    const first = await send('+59172000004', 'quiero a las 10:30')
+    const ref = { conversationId: first.conversationId, messageId: first.messageId }
+    await actions.contact(db, { ...ref, name: 'Matias Agramont' })
+    await actions.contact(db, { ...ref, name: 'Leonardo Rojas' })
+    const r = await actions.propose(db, { ...ref, action: 'book', startsAt: at('10:30') })
+    expect(r).toMatchObject({ ok: false, error: 'OTHER_PERSON', instruction: expect.stringContaining('¿La cita es para') })
+    await actions.contact(db, { ...ref, name: 'Matias Agramont' })
+    expect(await actions.propose(db, { ...ref, action: 'book', startsAt: at('10:30') })).toMatchObject({ ok: true, hecho: true })
+  })
   it('ante una pregunta, duda u otra hora pide confirmar', () => {
     for (const text of ['¿tiene hora el martes a las 5?', 'tiene hora a las 5', 'no puedo a las 5', 'quiero a las 5 o a las 6', 'quiero el lunes a las 5', 'quiero mañana a las 5', 'quiero a las 10', 'quiero una cita', 'me duele desde las 5'])
       expect(asksToBook(text, tue, today), text).toBe(false)

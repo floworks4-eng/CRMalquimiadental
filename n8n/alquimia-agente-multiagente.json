@@ -1101,7 +1101,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ conversationId: $('Datos del turno').first().json.conversationId, messageId: $('Datos del turno').first().json.messageId, action: $fromAI('action', 'book, reschedule o cancel', 'string'), treatment: $fromAI('treatment', 'Nombre del tratamiento (book)', 'string', ''), startsAt: $fromAI('startsAt', 'Valor startsAt devuelto por consultar_horarios', 'string', ''), patientName: $fromAI('patientName', 'Nombre y apellido de quien se atiende', 'string', ''), appointmentId: $fromAI('appointmentId', 'id de la cita futura (reschedule o cancel)', 'string', ''), note: $fromAI('note', 'Motivo breve, sin datos clinicos', 'string', '') }) }}",
+        "jsonBody": "={{ JSON.stringify({ conversationId: $('Datos del turno').first().json.conversationId, messageId: $('Datos del turno').first().json.messageId, action: $fromAI('action', 'book, reschedule o cancel', 'string'), treatment: $fromAI('treatment', 'Nombre del tratamiento (book)', 'string', ''), startsAt: $fromAI('startsAt', 'Valor startsAt devuelto por consultar_horarios', 'string', ''), patientName: $fromAI('patientName', 'Nombre y apellido que el paciente haya dicho; obligatorio si dio uno', 'string', ''), appointmentId: $fromAI('appointmentId', 'id de la cita futura (reschedule o cancel)', 'string', ''), note: $fromAI('note', 'Motivo breve, sin datos clinicos', 'string', '') }) }}",
         "options": {
           "timeout": 20000
         }

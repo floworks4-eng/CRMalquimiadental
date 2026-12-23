@@ -55,7 +55,7 @@ const localIso = (iso: string) => new Date(new Date(iso).getTime() - 4 * 3_600_0
 const ERRORS: Record<string, string> = {
   SLOT_TAKEN: 'Ese horario no está disponible. Consulte de nuevo y ofrezca otras opciones.',
   NAME_REQUIRED: 'Falta el nombre y apellido de la persona que se atenderá.',
-  OTHER_PERSON: 'La cita parece ser para otra persona. Derive a recepción con derivar_a_equipo (tipo appointment).',
+  OTHER_PERSON: 'Este celular está registrado a otro nombre (ver ESTADO). Todavía NO derive: pregunte «Este celular está a nombre de (nombre registrado). ¿La cita es para esa persona?». Si dice que sí, llame guardar_datos_paciente con ese nombre y vuelva a proponer_cita. Si es para otra persona, derivar_a_equipo (appointment) y diga que aún NO está agendada y que recepción la confirma.',
   TOO_MANY: 'Este número ya tiene dos citas futuras. Derive a recepción.',
   NO_PROPOSAL: 'No hay nada por confirmar. Primero use proponer_cita.',
   EXPIRED: 'La propuesta venció. Vuelva a consultar horarios y proponer.',
@@ -301,6 +301,8 @@ export const actions = {
       patientName: optional(z.string().max(120)), appointmentId: optional(uuid), note: optional(z.string().max(300)),
     }).parse(body)
     return tool(async () => {
+      // El nombre que dio no es el del celular: no se agenda a nombre de otro sin preguntar.
+      if (p.action === 'book' && (await db.rpc('bot_other_contact', { p_conversation: p.conversationId }))) throw new Error('OTHER_PERSON')
       let start: string | null = null
       if (p.startsAt) {
         const iso = /[zZ]|[+-]\d\d:\d\d$/.test(p.startsAt) ? p.startsAt : `${p.startsAt.replace(' ', 'T')}-04:00`
@@ -350,7 +352,10 @@ export const actions = {
     const p = turnRef.extend({ kind: KIND, summary: z.string().min(1).max(1000) }).parse(body)
     return tool(async () => {
       await openCase(db, { p_conversation: p.conversationId, p_kind: p.kind, p_priority: ['emergency', 'complaint'].includes(p.kind) ? 'high' : 'normal', p_summary: p.summary })
-      return { derivado: true, instruccion: 'Avise brevemente que ya avisó al equipo. No prometa plazos y siga ayudando con la agenda.' }
+      const instruccion = p.kind === 'appointment'
+        ? 'Diga claro que la cita aún NO está agendada y que recepción se la confirma. No la llame «solicitud». No prometa plazos.'
+        : 'Avise brevemente que ya avisó al equipo. No prometa plazos y siga ayudando con la agenda.'
+      return { derivado: true, instruccion }
     })
   },
 

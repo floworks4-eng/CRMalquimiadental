@@ -109,7 +109,7 @@ const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes'
 export function asksToBook(text: string, startsAt: string, today: string) {
   const t = normalizeName(text)
   if (/[?¿]|\b(no|o|pero|tal vez|quizas?|espera\w*|todavia|aun|cambi\w*|cancel\w*|reprogram\w*|tiene\w*|hay|puede\w*|disponib\w*|cuanto|desde|hasta)\b/.test(t)) return false
-  if (!/\b(quiero|quisiera|agend\w*|reserv\w*|anot\w*|apart\w*|necesito|voy|ire|dale|si|ok|listo|por favor|esta bien|me queda)\b|^(el |a las |hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado)/.test(t)) return false
+  if (!/\b(quiero|quisiera|agend\w*|reserv\w*|anot\w*|apart\w*|necesito|voy|ire|dale|si|ok|listo|por ?favor|porfa\w*|esta\w* bien|me queda)\b|^(el |a las |hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado)/.test(t)) return false
 
   const times = [...t.matchAll(/\b(?:a la|a las|las)\s+(\d{1,2})(?:[:.h](\d{2})| y (media))?\s*(am|pm)?|\b(\d{1,2}):(\d{2})\s*(am|pm)?|\b(\d{1,2})\s*(am|pm)\b/g)].map((m) => {
     let hour = Number(m[1] ?? m[5] ?? m[8])
