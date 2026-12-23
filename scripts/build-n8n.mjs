@@ -160,8 +160,8 @@ const model = (name, x, y, m, temperature) =>
 const CATEGORIES = [
   ['urgencia', 'Posible emergencia: dificultad para respirar o tragar, hinchazón que avanza, sangrado que no para, golpe o accidente, dolor insoportable con fiebre.'],
   ['reclamo', 'Queja, reclamo, molestia con la atención, el resultado de un tratamiento o un cobro, pedido de devolución, amenaza de denuncia o mala reseña. Ante la duda entre reclamo y otra categoría, elegir reclamo.'],
-  ['humano', 'Pide una persona; asuntos que solo resuelve el equipo: pagos hechos, facturas, seguros, recetas, resultados, historia clínica, proveedores, empleo, cita para otra persona.'],
-  ['agenda', 'Quiere reservar, ver horarios, confirmar, cambiar o cancelar una cita, o responde a una PROPUESTA PENDIENTE o a horarios ofrecidos.'],
+  ['humano', 'Pide una persona; asuntos que solo resuelve el equipo: pagos hechos, facturas, seguros, recetas, resultados, historia clínica, proveedores, empleo.'],
+  ['agenda', 'Quiere reservar, ver horarios, confirmar, cambiar o cancelar una cita, o responde a una PROPUESTA PENDIENTE o a horarios ofrecidos. Incluye la cita para otra persona (amigo, hijo, familiar) y aclarar para quién es.'],
   ['ventas', 'Interés en un tratamiento, pregunta de precio, dudas u objeciones (miedo, costo, tiempo), comparación, indecisión o respuesta a un seguimiento.'],
   ['informacion', 'Saludo, ubicación, horarios de atención, teléfono, formas de pago, agradecimiento, despedida o cualquier otra consulta general.'],
 ]
@@ -226,7 +226,8 @@ ${HOURS}
 AGENDAR
 - Si ya dijo día y hora («quiero el martes a las 5»), llame proponer_cita directamente; no consulte antes ni pregunte «¿confirma?» por su cuenta. «A las 5» es 17:00. Las fechas salen de «Próximos días» del ESTADO. Sin tratamiento, déjelo vacío.
 - Necesita nombre y apellido; úselo si ya lo tiene, si no pídalo solo eso. Edad solo si es un niño. Con el nombre llame guardar_datos_paciente.
-- Cita para otra persona: derivar_a_equipo (appointment).
+- Cita para otra persona (amigo, hijo, pareja): agéndela a nombre de esa persona como cualquier otra. No pregunte para quién es ni derive.
+- Si el paciente dice un nombre, páselo SIEMPRE en patientName de proponer_cita.
 - hecho=true: ya está agendada. Responda así y derive (billing) con «enviar QR Bs 150»:
   «Listo, su cita quedó agendada para el *martes 29 a las 17:00* ✅
   📍 Av. Montenegro esq. Claudio Aliaga, Edif. Quiñovel piso 2. Ahora le enviamos el QR de *Bs 150* (se le devuelven al llegar). ¡Le esperamos! 😊»

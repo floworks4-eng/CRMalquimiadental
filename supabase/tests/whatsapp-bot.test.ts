@@ -110,10 +110,17 @@ describe('agenda', () => {
     const m = await inbound('+59171000003', 'a las 23')
     await expect(propose(m.conversationId, 'book', at('23:00'), 'Elena Paz')).rejects.toThrow('SLOT_TAKEN')
   })
-  it('cita para otra persona desde un numero conocido va a recepcion', async () => {
+  it('cita para otra persona desde un numero conocido se agenda como otro paciente', async () => {
     const r = await book('+59171000004', 'Mariana Soto', '14:00')
-    await inbound('+59171000004', 'otra para mi hijo')
-    await expect(propose(r.conv, 'book', at('15:00'), 'Tomas Soto')).rejects.toThrow('OTHER_PERSON')
+    const msg = await inbound('+59171000004', 'otra para mi hijo')
+    await propose(r.conv, 'book', at('15:00'), 'Tomas Soto')
+    const yes = await inbound('+59171000004', 'sí')
+    await confirm(r.conv, yes.messageId)
+    expect(msg.conversationId).toBe(r.conv)
+    const son = await one("select phone_e164, phone_raw from public.patients where full_name = 'Tomas Soto'")
+    expect(son).toEqual({ phone_e164: null, phone_raw: '+59171000004' })
+    const mine = await one('select p.full_name from public.wa_conversations c join public.patients p on p.id = c.patient_id where c.id = $1', [r.conv])
+    expect(mine.full_name).toBe('Mariana Soto')
   })
   it('reprograma y cancela solo la cita propia', async () => {
     const r = await book('+59171000005', 'Jorge Lima', '16:00')

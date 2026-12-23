@@ -187,15 +187,17 @@ describe('reserva en un solo mensaje', () => {
   it('«estaría bien … porfavor» también es un pedido', () => {
     for (const text of ['Leonardo Rojas y estaría bien a las 15:30 porfavor', 'a las 15:30 porfa']) expect(asksToBook(text, '2026-12-24T15:30:00-04:00', today), text).toBe(true)
   })
-  it('si da otro nombre en un número registrado, pregunta para quién es en vez de agendar o derivar', async () => {
-    const first = await send('+59172000004', 'quiero a las 10:30')
+  it('agenda al amigo que escribe desde un celular registrado, sin preguntar ni derivar', async () => {
+    const first = await send('+59172000004', 'Super es las 10:30 está bien\nMi llamo Leonardo Rojas')
     const ref = { conversationId: first.conversationId, messageId: first.messageId }
     await actions.contact(db, { ...ref, name: 'Matias Agramont' })
     await actions.contact(db, { ...ref, name: 'Leonardo Rojas' })
-    const r = await actions.propose(db, { ...ref, action: 'book', startsAt: at('10:30') })
-    expect(r).toMatchObject({ ok: false, error: 'OTHER_PERSON', instruction: expect.stringContaining('¿La cita es para') })
-    await actions.contact(db, { ...ref, name: 'Matias Agramont' })
-    expect(await actions.propose(db, { ...ref, action: 'book', startsAt: at('10:30') })).toMatchObject({ ok: true, hecho: true })
+    const r = await actions.propose(db, { ...ref, action: 'book', startsAt: at('10:30'), patientName: 'Leonardo Rojas' })
+    expect(r).toMatchObject({ ok: true, hecho: true, nombre: 'Leonardo Rojas' })
+    const mine = (await db.rpc('bot_appointments', { p_conversation: first.conversationId })) as { id: string; patientName: string }[]
+    expect(mine.map((a) => a.patientName)).toEqual(['Leonardo Rojas'])
+    // Se puede cancelar desde el mismo celular.
+    expect(await actions.propose(db, { ...ref, action: 'cancel', appointmentId: mine[0].id })).toMatchObject({ ok: true })
   })
   it('ante una pregunta, duda u otra hora pide confirmar', () => {
     for (const text of ['¿tiene hora el martes a las 5?', 'tiene hora a las 5', 'no puedo a las 5', 'quiero a las 5 o a las 6', 'quiero el lunes a las 5', 'quiero mañana a las 5', 'quiero a las 10', 'quiero una cita', 'me duele desde las 5'])
