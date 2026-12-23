@@ -54,6 +54,9 @@ export function AgentView({ initial }: { initial: AgentSettings }) {
         </Field>
         {check('sharePrices', 'Puede informar precios', 'Usa los precios de Configuración → Tratamientos. Actívalo solo si están validados.')}
         {check('ackComplaints', 'Acusar recibo de reclamos', 'Apagado: ante un reclamo no se contesta nada y solo se avisa al equipo.')}
+        <Field label="Correo del doctor" hint="Recibe un aviso en urgencias, reclamos y consultas clínicas. Déjalo vacío si no quiere avisos por correo.">
+          {(id, d) => <input id={id} type="email" aria-describedby={d} className="field" value={f.doctorEmail} onChange={(e) => setF({ ...f, doctorEmail: e.target.value })} />}
+        </Field>
         <Field label="Celulares de prueba" hint="Separados por coma. Ejemplo: 71234567, 69876543">
           {(id, d) => <input id={id} aria-describedby={d} className="field" value={f.testPhones} onChange={(e) => setF({ ...f, testPhones: e.target.value })} />}
         </Field>

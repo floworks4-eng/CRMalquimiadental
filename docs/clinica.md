@@ -5,7 +5,7 @@
 |---|---|---|
 | Nombre | **Alquimia Dental** (letrero 3D dorado en la clínica). En TikTok la marca paraguas es **«Alquimia Medical»** (odontología integral + estética/spa: «Alquimia Medical Spa») | TikTok, confirmado |
 | Bio pública | «Transformamos salud, bienestar y sonrisas con atención profesional y de calidad · Odontología Integral · Estética y bienestar · La Paz – Bolivia» | TikTok, confirmado |
-| Zona | San Miguel (Calacoto), La Paz — aparece «San Miguel» en un flyer del spa | TikTok, **dirección exacta sin confirmar** |
+| Dirección | Av. Montenegro esquina Claudio Aliaga, Edificio Quiñovel, Piso 2 (arriba del Outlet), San Miguel, La Paz | Confirmada por el equipo (23/12/2026) |
 | WhatsApp público | 68158721 (aparece en un flyer de Alquimia Medical Spa) | TikTok. **Confirmar si es el número histórico de 20 años**; en la demo se usa un número ficticio |
 | Horarios | Lun–Vie 08:30–19:30, Sáb 09:00–13:00 | **[ejemplo]** |
 | Tratamientos visibles | Odontología integral, odontopediatría («¿A qué edad traer a tu niño al dentista?»), estética facial (limpieza facial profunda Bs. 60, paquetes de 10 sesiones) | TikTok |

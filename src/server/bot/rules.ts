@@ -100,6 +100,37 @@ export function isClearYes(text: string) {
   return /👍|✅|\b(si|sip|confirmo|confirme|confirmad[oa]|confirmar|agende|agendeme|reserve|dale|ok|okay|oki|de acuerdo|correcto|perfecto|listo|claro|esta bien|por favor)\b/.test(t)
 }
 
+const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
+
+/**
+ * El paciente ya pidio esa hora: se reserva sin volver a preguntar. Ante una pregunta, una duda, dos horas
+ * u otro dia es falso y el asistente pide el «sí». `startsAt` y `today` son de La Paz.
+ */
+export function asksToBook(text: string, startsAt: string, today: string) {
+  const t = normalizeName(text)
+  if (/[?¿]|\b(no|o|pero|tal vez|quizas?|espera\w*|todavia|aun|cambi\w*|cancel\w*|reprogram\w*|tiene\w*|hay|puede\w*|disponib\w*|cuanto|desde|hasta)\b/.test(t)) return false
+  if (!/\b(quiero|quisiera|agend\w*|reserv\w*|anot\w*|apart\w*|necesito|voy|ire|dale|si|ok|listo|por favor|esta bien|me queda)\b|^(el |a las |hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado)/.test(t)) return false
+
+  const times = [...t.matchAll(/\b(?:a la|a las|las)\s+(\d{1,2})(?:[:.h](\d{2})| y (media))?\s*(am|pm)?|\b(\d{1,2}):(\d{2})\s*(am|pm)?|\b(\d{1,2})\s*(am|pm)\b/g)].map((m) => {
+    let hour = Number(m[1] ?? m[5] ?? m[8])
+    const half = m[4] ?? m[7] ?? m[9]
+    // Sin am/pm, «a las 5» es de la tarde: la clinica no atiende de madrugada.
+    if (hour < 12 && (half === 'pm' || (!half && hour < 8))) hour += 12
+    return `${String(hour).padStart(2, '0')}:${m[2] ?? m[6] ?? (m[3] ? '30' : '00')}`
+  })
+  if (times.length !== 1 || times[0] !== startsAt.slice(11, 16)) return false
+
+  const date = startsAt.slice(0, 10)
+  const weekday = WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()]
+  if (WEEKDAYS.some((d) => d !== weekday && new RegExp(`\\b${d}\\b`).test(t))) return false
+  if (/\bhoy\b/.test(t) && date !== today) return false
+  // «mañana» es el dia siguiente, salvo «en la mañana» / «por la mañana».
+  const tomorrow = new Date(new Date(`${today}T12:00:00Z`).getTime() + 86_400_000).toISOString().slice(0, 10)
+  if (/(?<!\b(la|de) )\bmanana\b/.test(t) && date !== tomorrow) return false
+  const day = t.match(/\b(?:el|dia|lunes|martes|miercoles|jueves|viernes|sabado)\s+(\d{1,2})\b/)?.[1]
+  return !day || Number(day) === Number(date.slice(8, 10))
+}
+
 /* ───────── Control de la respuesta antes de enviarla ───────── */
 
 export type Violation = 'false_booking' | 'unknown_price' | 'medication'

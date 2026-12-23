@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { formatBs } from '@/lib/domain/money'
 import { normalizeName } from '@/lib/domain/text'
 import { addDays, localDate, todayLaPaz } from '@/lib/domain/time'
-import { MESSAGES, amountsIn, isClearYes, parseInbound, reviewReply, triage, type Escalation } from './rules'
+import { MESSAGES, amountsIn, asksToBook, isClearYes, parseInbound, reviewReply, triage, type Escalation } from './rules'
+import { sendDoctorAlert, type DoctorAlert } from './mail'
 
 export type BotDb = { rpc: (fn: string, args: Record<string, unknown>) => Promise<unknown> }
 type TurnState = {
@@ -117,6 +118,8 @@ function describeCatalog(c: Catalog) {
 function stateOf(t: Claim, c: Catalog) {
   return [
     `Fecha y hora actual en La Paz: ${when(new Date().toISOString())} (hoy es ${todayLaPaz()}).`,
+    `Próximos días: ${[1, 2, 3, 4, 5, 6, 7].map((i) => addDays(todayLaPaz(), i)).map((d) => `${DAYS[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${d}`).join(', ')}.`,
+    c.clinic.address ? `Dirección: ${c.clinic.address}.` : '',
     `Nombre de perfil de WhatsApp (no verificado): ${t.profileName ?? 'desconocido'}.`,
     t.patientName ? `Paciente registrado con este número: ${t.patientName}.` : 'Este número no está registrado como paciente.',
     t.fromAd ? `Llegó desde el anuncio: ${t.fromAd}.` : '',
@@ -149,6 +152,12 @@ function brief(t: Claim, c: Catalog) {
   ].join('\n')
 }
 
+async function booked(db: BotDb, conversationId: string, messageId: string) {
+  const r = (await db.rpc('bot_confirm', { p_conversation: conversationId, p_message: messageId })) as { action: string; startsAt: string; treatment: string | null; patientName: string | null }
+  const address = (await catalog(db)).clinic.address
+  return { hecho: true, accion: r.action, nombre: r.patientName, servicio: r.treatment ?? 'Consulta', fechaYHora: when(r.startsAt), direccion: r.action === 'cancel' ? undefined : address }
+}
+
 async function reply(db: BotDb, messageId: string, text: string | null, agent: string) {
   const state = await turnState(db, messageId)
   if (!state) return { send: false as const }
@@ -163,6 +172,18 @@ async function reply(db: BotDb, messageId: string, text: string | null, agent: s
   }
 }
 
+/** Abre el caso. Si requiere al doctor, le escribe al correo; un fallo de correo nunca corta la respuesta al paciente. */
+async function openCase(db: BotDb, args: { p_conversation: string; p_kind: string; p_priority: string; p_summary: string }) {
+  const caseId = (await db.rpc('bot_handoff', args)) as string
+  try {
+    const alert = (await db.rpc('bot_case_alert', { p_case: caseId })) as DoctorAlert | null
+    if (alert) await sendDoctorAlert(alert)
+  } catch (e) {
+    console.error('bot', 'aviso al doctor', (e as Error).message)
+  }
+  return caseId
+}
+
 /** Urgencia, reclamo, pedido de persona o baja: texto fijo (o silencio) y, salvo la baja, pasa a una persona. */
 async function escalate(db: BotDb, messageId: string, kind: Escalation, summary: string) {
   const state = await turnState(db, messageId)
@@ -172,7 +193,7 @@ async function escalate(db: BotDb, messageId: string, kind: Escalation, summary:
     await db.rpc('bot_opt_out', { p_conversation: state.conversationId })
     return reply(db, messageId, MESSAGES.optOut, 'baja')
   }
-  await db.rpc('bot_handoff', {
+  await openCase(db, {
     p_conversation: state.conversationId,
     p_kind: kind,
     p_priority: kind === 'emergency' ? 'urgent' : kind === 'complaint' ? 'high' : 'normal',
@@ -227,6 +248,17 @@ export const actions = {
     return { ok: true, ...describeCatalog(await catalog(db)) }
   },
 
+  /** Nombre y edad del paciente: se guardan en el CRM antes de agendar. */
+  contact(db: BotDb, body: unknown) {
+    const p = turnRef.extend({ name: z.string().min(3).max(120), age: optional(z.coerce.number().int().min(0).max(120)) }).parse(body)
+    return tool(async () => {
+      const state = await turnState(db, p.messageId)
+      if (!state || state.conversationId !== p.conversationId) throw new Error('NOT_FOUND')
+      await db.rpc('bot_save_contact', { p_conversation: p.conversationId, p_name: p.name, p_age: p.age ?? null })
+      return { guardado: true, instruccion: 'Datos guardados en el CRM. Siga con la cita sin volver a pedirlos.' }
+    })
+  },
+
   slots(db: BotDb, body: unknown) {
     const p = z.object({
       treatment: optional(z.string()), from: optional(z.iso.date()), to: optional(z.iso.date()), part: optional(z.enum(['manana', 'tarde'])),
@@ -240,11 +272,26 @@ export const actions = {
       const rows = ((await db.rpc('bot_slots', { p_treatment: treatment?.id ?? null, p_from: from, p_to: to })) ?? []) as { slot_start: string }[]
       const hour = (iso: string) => Number(localIso(iso).slice(11, 13))
       const all = rows.map((r) => new Date(r.slot_start).toISOString()).filter((s) => !p.part || (p.part === 'manana' ? hour(s) < 13 : hour(s) >= 13))
-      // Variedad: como mucho 4 por dia, repartidos.
       const byDay = new Map<string, string[]>()
       for (const s of all) byDay.set(localDate(s), [...(byDay.get(localDate(s)) ?? []), s])
-      const picked = [...byDay.values()].flatMap((d) => d.filter((_, i) => i % Math.max(1, Math.ceil(d.length / 4)) === 0).slice(0, 4)).slice(0, 12)
-      return { tratamiento: treatment?.name ?? 'Consulta', horarios: picked.map((s) => ({ startsAt: localIso(s), texto: when(s) })), nota: picked.length ? 'Ofrezca como máximo tres.' : 'Sin horarios en ese rango: pruebe otras fechas.' }
+      const days = [...byDay.values()].slice(0, 3)
+      // Solo tres: repartidos en el dia pedido, o uno por dia (manana, mediodia, tarde) si el rango es amplio.
+      const spread = (d: string[], i: number) => d[Math.min(d.length - 1, Math.floor((d.length * i) / 3))]
+      const picked = days.length === 1 ? [...new Set([0, 1, 2].map((i) => spread(days[0], i)))] : days.map((d, i) => spread(d, i))
+      const hours = (await catalog(db)).hours
+      const minutes = (hm: string | null) => Number(hm?.slice(0, 2)) * 60 + Number(hm?.slice(3, 5))
+      // Libre: quedan al menos tres de cada cuatro turnos de 30 minutos del dia (o de la media jornada pedida).
+      const free = days.length > 0 && days.every((d) => {
+        const h = hours.find((x) => x.weekday === new Date(`${localDate(d[0])}T12:00:00Z`).getUTCDay())
+        return !!h && !h.closed && d.length >= ((minutes(h.closes) - minutes(h.opens)) / 30) * (p.part ? 0.35 : 0.75)
+      })
+      return {
+        tratamiento: treatment?.name ?? 'Consulta',
+        agendaLibre: free,
+        horarios: picked.map((s) => ({ startsAt: localIso(s), texto: when(s) })),
+        nota: !picked.length ? 'Sin horarios en ese rango: pruebe otras fechas.'
+          : free ? 'Agenda libre: dígalo así, que puede venir a la hora que prefiera, y sugiera una.' : 'Ofrezca solo estos.',
+      }
     })
   },
 
@@ -264,8 +311,17 @@ export const actions = {
       const r = (await db.rpc('bot_propose', {
         p_conversation: p.conversationId, p_action: p.action, p_treatment: treatment?.id ?? null, p_starts_at: start,
         p_patient_name: p.patientName ?? null, p_appointment: p.appointmentId ?? null, p_note: p.note ?? null,
-      })) as { patientName: string | null; treatment: string | null; startsAt: string }
-      return { resumen: { accion: p.action, nombre: r.patientName, servicio: r.treatment ?? 'Consulta', fechaYHora: when(r.startsAt) }, instruccion: 'Muestre este resumen y pregunte si confirma. Todavía NO está hecho.' }
+      })) as { proposalId: string; patientName: string | null; treatment: string | null; startsAt: string }
+      const state = p.action === 'book' ? await turnState(db, p.messageId) : null
+      if (state && state.conversationId === p.conversationId) {
+        const said = [state.text, ...((await db.rpc('bot_recent_inbound', { p_message: p.messageId })) as string[])]
+        const doubts = /[?¿]|\b(no|pero|espera\w*)\b/i.test(state.text)
+        if (!doubts && said.some((text) => asksToBook(text, localIso(r.startsAt), todayLaPaz()))) {
+          await db.rpc('bot_accept_proposal', { p_proposal: r.proposalId, p_message: p.messageId })
+          return booked(db, p.conversationId, p.messageId)
+        }
+      }
+      return { resumen: { accion: p.action, nombre: r.patientName, servicio: r.treatment ?? 'Consulta', fechaYHora: when(r.startsAt) }, instruccion: 'En una línea, diga día y hora y pregunte si confirma. Todavía NO está hecho.' }
     })
   },
 
@@ -275,9 +331,7 @@ export const actions = {
       const state = await turnState(db, p.messageId)
       if (!state || state.conversationId !== p.conversationId) throw new Error('NOT_FOUND')
       if (!isClearYes(state.text)) throw new Error('NEEDS_CONFIRMATION')
-      const r = (await db.rpc('bot_confirm', { p_conversation: p.conversationId, p_message: p.messageId })) as { action: string; startsAt: string; treatment: string | null; patientName: string | null }
-      const address = (await catalog(db)).clinic.address
-      return { hecho: true, accion: r.action, nombre: r.patientName, servicio: r.treatment ?? 'Consulta', fechaYHora: when(r.startsAt), direccion: r.action === 'cancel' ? undefined : address }
+      return booked(db, p.conversationId, p.messageId)
     })
   },
 
@@ -295,7 +349,7 @@ export const actions = {
   handoff(db: BotDb, body: unknown) {
     const p = turnRef.extend({ kind: KIND, summary: z.string().min(1).max(1000) }).parse(body)
     return tool(async () => {
-      await db.rpc('bot_handoff', { p_conversation: p.conversationId, p_kind: p.kind, p_priority: ['emergency', 'complaint'].includes(p.kind) ? 'high' : 'normal', p_summary: p.summary })
+      await openCase(db, { p_conversation: p.conversationId, p_kind: p.kind, p_priority: ['emergency', 'complaint'].includes(p.kind) ? 'high' : 'normal', p_summary: p.summary })
       return { derivado: true, instruccion: 'Avise brevemente que ya avisó al equipo. No prometa plazos y siga ayudando con la agenda.' }
     })
   },
@@ -310,7 +364,7 @@ export const actions = {
     const upcoming = (await db.rpc('bot_appointments', { p_conversation: state.conversationId })) as unknown[]
     const violation = reviewReply(p.text, { allowedAmounts, executedThisTurn: state.executedThisTurn, pendingProposal: state.pendingProposal, hasAppointments: upcoming.length > 0 })
     if (!violation) return reply(db, p.messageId, p.text, p.agent)
-    await db.rpc('bot_handoff', {
+    await openCase(db, {
       p_conversation: state.conversationId,
       p_kind: violation === 'false_booking' ? 'appointment' : violation === 'unknown_price' ? 'billing' : 'clinical',
       p_priority: 'high',
@@ -324,7 +378,7 @@ export const actions = {
     const p = z.object({ messageId: uuid, reason: z.string().max(500).default('Error en el flujo') }).parse(body)
     const state = await turnState(db, p.messageId)
     if (!state) return { send: false as const }
-    await db.rpc('bot_handoff', { p_conversation: state.conversationId, p_kind: 'technical', p_priority: 'high', p_summary: `${p.reason}. Consulta: ${state.text}`.slice(0, 1000) })
+    await openCase(db, { p_conversation: state.conversationId, p_kind: 'technical', p_priority: 'high', p_summary: `${p.reason}. Consulta: ${state.text}`.slice(0, 1000) })
     return reply(db, p.messageId, MESSAGES.failure, 'falla')
   },
 

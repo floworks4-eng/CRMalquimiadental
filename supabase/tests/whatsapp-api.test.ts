@@ -2,7 +2,7 @@
 import { createHmac } from 'node:crypto'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { actions, type BotDb } from '../../src/server/bot/handlers'
-import { isClearYes, parseInbound, reviewReply, triage, verifySignature } from '../../src/server/bot/rules'
+import { asksToBook, isClearYes, parseInbound, reviewReply, triage, verifySignature } from '../../src/server/bot/rules'
 import { ID, as, createDb, type Db } from './harness'
 
 let pg: Db
@@ -168,5 +168,51 @@ describe('recorrido', () => {
   it('un fallo del flujo avisa al paciente y deriva', async () => {
     const r = await send('+59175000005', 'hola')
     expect(await actions.failure(db, { messageId: r.messageId, reason: 'modelo caído' })).toMatchObject({ send: true })
+  })
+})
+
+describe('reserva en un solo mensaje', () => {
+  const at = (hm: string) => `${monday}T${hm}:00-04:00`
+  const today = '2026-12-23' // miércoles
+  const tue = '2026-12-29T17:00:00-04:00'
+
+  it('reconoce un pedido directo de esa hora y ese día', () => {
+    for (const text of ['si quiero mi cita para el martes a las 5', 'Agéndeme el martes 29 a las 17:00', 'a las 5 por favor', 'el martes a las 5 de la tarde'])
+      expect(asksToBook(text, tue, today), text).toBe(true)
+  })
+  it('las frases del chat real agendan sin volver a preguntar', () => {
+    const six = '2026-12-22T18:00:00-04:00'
+    for (const text of ['18:00 está bien', 'Está bien quiero a las 18:00']) expect(asksToBook(text, six, '2026-12-22'), text).toBe(true)
+  })
+  it('ante una pregunta, duda u otra hora pide confirmar', () => {
+    for (const text of ['¿tiene hora el martes a las 5?', 'tiene hora a las 5', 'no puedo a las 5', 'quiero a las 5 o a las 6', 'quiero el lunes a las 5', 'quiero mañana a las 5', 'quiero a las 10', 'quiero una cita', 'me duele desde las 5'])
+      expect(asksToBook(text, tue, today), text).toBe(false)
+  })
+  it('reserva en el mismo turno cuando el paciente ya pidió la hora', async () => {
+    const m = await send('+59172000001', 'quiero mi cita a las 9:30')
+    const r = await actions.propose(db, { conversationId: m.conversationId, messageId: m.messageId, action: 'book', startsAt: at('09:30'), patientName: 'Rosa Quispe' })
+    expect(r).toMatchObject({ ok: true, hecho: true })
+    expect(Number(((await pg.query<{ c: number }>('select count(*) as c from public.appointments where starts_at = $1', [at('09:30')])).rows[0]).c)).toBe(1)
+  })
+  it('si faltaba el nombre, al darlo reserva sin volver a preguntar', async () => {
+    const first = await send('+59172000002', 'quiero a las 12:30')
+    await actions.reply(db, { messageId: first.messageId, text: '¿A nombre de quién?', agent: 'agenda' })
+    const name = await send('+59172000002', 'Luis Mamani')
+    const r = await actions.propose(db, { conversationId: name.conversationId, messageId: name.messageId, action: 'book', startsAt: at('12:30'), patientName: 'Luis Mamani' })
+    expect(r).toMatchObject({ ok: true, hecho: true })
+  })
+  it('si solo consultó, propone y espera el sí', async () => {
+    const m = await send('+59172000003', '¿tiene a las 13:30?')
+    const r = await actions.propose(db, { conversationId: m.conversationId, messageId: m.messageId, action: 'book', startsAt: at('13:30'), patientName: 'Ana Rojas' })
+    expect(r).toMatchObject({ ok: true, instruccion: expect.stringContaining('confirma') })
+    expect(r).not.toHaveProperty('hecho')
+  })
+  it('entrega como máximo tres horarios y avisa si la agenda está libre', async () => {
+    const free = new Date(`${monday}T12:00:00Z`)
+    free.setUTCDate(free.getUTCDate() + 1)
+    const day = free.toISOString().slice(0, 10)
+    const r = await actions.slots(db, { from: day, to: day })
+    expect(r).toMatchObject({ ok: true, agendaLibre: true })
+    expect((r as { horarios: unknown[] }).horarios).toHaveLength(3)
   })
 })
