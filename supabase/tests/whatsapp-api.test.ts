@@ -189,6 +189,18 @@ describe('reserva en un solo mensaje', () => {
     const mine = (await db.rpc('bot_appointments', { p_conversation: first.conversationId })) as unknown[]
     expect(mine).toHaveLength(1)
   })
+  it('un «siiii hazloo» a la pregunta recién hecha confirma sin pasar por el modelo', async () => {
+    const first = await send('+59172000011', '¿a las 11:30?')
+    const ref = { conversationId: first.conversationId, messageId: first.messageId }
+    await actions.contact(db, { ...ref, name: 'Matias Agramont' })
+    await actions.propose(db, { ...ref, action: 'book', startsAt: at('11:30'), patientName: 'Matias Supergai' })
+    await actions.reply(db, { messageId: first.messageId, text: '¿Le agendo a las *11:30*?' })
+    const yes = await send('+59172000011', 'Siiii hazloo')
+    expect(yes.turn).toMatchObject({ route: 'send', text: expect.stringContaining('quedó agendada') })
+    const mine = (await db.rpc('bot_appointments', { p_conversation: first.conversationId })) as { patientName: string }[]
+    // Mismo primer nombre, otro apellido: es otra persona.
+    expect(mine.map((a) => a.patientName)).toEqual(['Matias Supergai'])
+  })
   it('una pregunta por la hora no agenda', async () => {
     const first = await send('+59172000010', '¿Mañana tiene a las 5?')
     await actions.contact(db, { conversationId: first.conversationId, messageId: first.messageId, name: 'Ana Rios' })

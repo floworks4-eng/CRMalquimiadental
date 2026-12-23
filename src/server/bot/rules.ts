@@ -95,9 +95,10 @@ export function triage(text: string): Escalation | null {
 
 /** Un «sí» inequívoco. Ante la duda es falso: el asistente vuelve a preguntar. */
 export function isClearYes(text: string) {
-  const t = normalizeName(text)
+  // «siiii», «hazloo»: las letras repetidas no cambian el sentido.
+  const t = normalizeName(text).replace(/([aeiou])\1+/g, '$1')
   if (/[?¿]|\b(no|pero|mejor|cambi\w*|otr[oa]|espera\w*|todavia|aun|tal vez|quizas?)\b/.test(t)) return false
-  return /👍|✅|\b(si|sip|confirmo|confirme|confirmad[oa]|confirmar|agende|agendeme|reserve|dale|ok|okay|oki|de acuerdo|correcto|perfecto|listo|claro|esta bien|por favor)\b/.test(t)
+  return /👍|✅|\b(si|sip|confirmo|confirme|confirmad[oa]|confirmar|hazlo|hagalo|agendalo|anoteme|anotame|agende|agendeme|reserve|dale|ok|okay|oki|de acuerdo|correcto|perfecto|listo|claro|esta bien|por favor)\b/.test(t)
 }
 
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']

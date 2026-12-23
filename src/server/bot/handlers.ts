@@ -157,6 +157,18 @@ async function booked(db: BotDb, conversationId: string, messageId: string) {
   return { hecho: true, accion: r.action, nombre: r.patientName, servicio: r.treatment ?? 'Consulta', fechaYHora: when(r.startsAt), direccion: r.action === 'cancel' ? undefined : address }
 }
 
+const askForQr = (db: BotDb, conversationId: string, done: { nombre: string | null; fechaYHora: string }) =>
+  openCase(db, { p_conversation: conversationId, p_kind: 'billing', p_priority: 'normal', p_summary: `Enviar QR Bs 150 · ${done.nombre} · ${done.fechaYHora}` })
+
+/** Lo que se le escribe al paciente cuando la plataforma confirma sin pasar por el modelo. */
+function confirmationText(done: { accion: string; direccion?: string | null }, startsAt: string) {
+  if (done.accion === 'cancel') return 'Listo, su cita quedó cancelada. ¿Desea que le busque otra fecha? 😊'
+  const day = new Intl.DateTimeFormat('es-BO', { timeZone: TZ, weekday: 'long', day: 'numeric' }).format(new Date(startsAt)).replace(',', '')
+  const when = `*${day} a las ${localIso(startsAt).slice(11, 16)}*`
+  if (done.accion === 'reschedule') return `Listo, su cita quedó reprogramada para el ${when} ✅ ¡Le esperamos! 😊`
+  return `Listo, su cita quedó agendada para el ${when} ✅\n📍 ${done.direccion}\nAhora le enviamos el QR de *Bs 150* (se le devuelven al llegar). ¡Le esperamos! 😊`
+}
+
 /**
  * Red de seguridad: el paciente pidio dia y hora y el modelo volvio a preguntar. Se agenda aqui, sin depender de el.
  * Devuelve el texto de confirmacion, o null si no esta claro (se envia lo que escribio el agente).
@@ -177,9 +189,8 @@ async function bookAsked(db: BotDb, state: TurnState, messageId: string) {
     if (/\b(me llamo|mi llamo|mi nombre es)\b/.test(said) && !said.includes(normalizeName(r.patientName).split(' ')[0])) return null
     await db.rpc('bot_accept_proposal', { p_proposal: r.proposalId, p_message: messageId })
     const done = await booked(db, state.conversationId, messageId)
-    await openCase(db, { p_conversation: state.conversationId, p_kind: 'billing', p_priority: 'normal', p_summary: `Enviar QR Bs 150 · ${done.nombre} · ${done.fechaYHora}` })
-    const day = new Intl.DateTimeFormat('es-BO', { timeZone: TZ, weekday: 'long', day: 'numeric' }).format(new Date(asked[0])).replace(',', '')
-    return `Listo, su cita quedó agendada para el *${day} a las ${localIso(asked[0]).slice(11, 16)}* ✅\n📍 ${done.direccion}\nAhora le enviamos el QR de *Bs 150* (se le devuelven al llegar). ¡Le esperamos! 😊`
+    await askForQr(db, state.conversationId, done)
+    return confirmationText(done, asked[0])
   } catch (e) {
     if (!codeOf(e)) throw e
     return null
@@ -261,6 +272,16 @@ export const actions = {
     if (kind) {
       const r = await escalate(db, p.messageId, kind, text)
       return { route: r.send ? ('send' as const) : ('stop' as const), reason: kind, ...r }
+    }
+    // Un «sí» a lo que se acaba de preguntar se ejecuta aquí: el modelo a veces vuelve a preguntar en vez de confirmar.
+    const asked = [...t.history].reverse().find((h) => h.direction === 'out')?.body ?? ''
+    if (t.proposal && isClearYes(text) && asked.includes(localIso(t.proposal.startsAt).slice(11, 16))) {
+      const done = await tool(() => booked(db, t.conversationId, p.messageId))
+      if (done.ok) {
+        if (done.accion === 'book') await askForQr(db, t.conversationId, done)
+        const r = await reply(db, p.messageId, confirmationText(done, t.proposal.startsAt), 'agenda')
+        return { route: r.send ? ('send' as const) : ('stop' as const), reason: 'confirmed', ...r }
+      }
     }
     const cat = await catalog(db)
     return { route: 'agent' as const, conversationId: t.conversationId, messageId: p.messageId, message: text, state: stateOf(t, cat), context: brief(t, cat) }
