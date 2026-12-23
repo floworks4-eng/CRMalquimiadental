@@ -176,6 +176,25 @@ describe('reserva en un solo mensaje', () => {
   const today = '2026-12-23' // miércoles
   const tue = '2026-12-29T17:00:00-04:00'
 
+  it('si el modelo vuelve a preguntar, la plataforma agenda igual', async () => {
+    // Un día hábil cercano, para que la prueba no dependa de qué día se ejecute (el domingo no atienden).
+    const names = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
+    const weekday = (n: number) => new Date(Date.now() - 4 * 3_600_000 + n * 86_400_000).getUTCDay()
+    const name = names[weekday(weekday(2) === 0 ? 3 : 2)]
+    const first = await send('+59172000009', `Para el ${name} estaría bien a las 5\nMe llamo Leonardo Rojas`)
+    const ref = { conversationId: first.conversationId, messageId: first.messageId }
+    await actions.contact(db, { ...ref, name: 'Leonardo Rojas' })
+    const r = await actions.reply(db, { messageId: first.messageId, text: '¿Le anoto a las *17:00*?' })
+    expect(r).toMatchObject({ send: true, text: expect.stringContaining('quedó agendada') })
+    const mine = (await db.rpc('bot_appointments', { p_conversation: first.conversationId })) as unknown[]
+    expect(mine).toHaveLength(1)
+  })
+  it('una pregunta por la hora no agenda', async () => {
+    const first = await send('+59172000010', '¿Mañana tiene a las 5?')
+    await actions.contact(db, { conversationId: first.conversationId, messageId: first.messageId, name: 'Ana Rios' })
+    const r = await actions.reply(db, { messageId: first.messageId, text: 'Sí, tenemos libre. ¿Le anoto?' })
+    expect(r).toMatchObject({ text: 'Sí, tenemos libre. ¿Le anoto?' })
+  })
   it('reconoce un pedido directo de esa hora y ese día', () => {
     for (const text of ['si quiero mi cita para el martes a las 5', 'Agéndeme el martes 29 a las 17:00', 'a las 5 por favor', 'el martes a las 5 de la tarde'])
       expect(asksToBook(text, tue, today), text).toBe(true)

@@ -157,6 +157,35 @@ async function booked(db: BotDb, conversationId: string, messageId: string) {
   return { hecho: true, accion: r.action, nombre: r.patientName, servicio: r.treatment ?? 'Consulta', fechaYHora: when(r.startsAt), direccion: r.action === 'cancel' ? undefined : address }
 }
 
+/**
+ * Red de seguridad: el paciente pidio dia y hora y el modelo volvio a preguntar. Se agenda aqui, sin depender de el.
+ * Devuelve el texto de confirmacion, o null si no esta claro (se envia lo que escribio el agente).
+ */
+async function bookAsked(db: BotDb, state: TurnState, messageId: string) {
+  if (!/\b(hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado)\b/.test(normalizeName(state.text))) return null
+  const today = todayLaPaz()
+  const rows = ((await db.rpc('bot_slots', { p_treatment: null, p_from: today, p_to: addDays(today, 6) })) ?? []) as { slot_start: string }[]
+  const asked = [...new Set(rows.map((r) => new Date(r.slot_start).toISOString()))].filter((s) => asksToBook(state.text, localIso(s), today))
+  if (asked.length !== 1) return null
+  try {
+    const r = (await db.rpc('bot_propose', {
+      p_conversation: state.conversationId, p_action: 'book', p_treatment: null, p_starts_at: asked[0],
+      p_patient_name: null, p_appointment: null, p_note: null,
+    })) as { proposalId: string; patientName: string }
+    // Dio un nombre y no quedo guardado: no se agenda a nombre de otro.
+    const said = normalizeName(state.text)
+    if (/\b(me llamo|mi llamo|mi nombre es)\b/.test(said) && !said.includes(normalizeName(r.patientName).split(' ')[0])) return null
+    await db.rpc('bot_accept_proposal', { p_proposal: r.proposalId, p_message: messageId })
+    const done = await booked(db, state.conversationId, messageId)
+    await openCase(db, { p_conversation: state.conversationId, p_kind: 'billing', p_priority: 'normal', p_summary: `Enviar QR Bs 150 · ${done.nombre} · ${done.fechaYHora}` })
+    const day = new Intl.DateTimeFormat('es-BO', { timeZone: TZ, weekday: 'long', day: 'numeric' }).format(new Date(asked[0])).replace(',', '')
+    return `Listo, su cita quedó agendada para el *${day} a las ${localIso(asked[0]).slice(11, 16)}* ✅\n📍 ${done.direccion}\nAhora le enviamos el QR de *Bs 150* (se le devuelven al llegar). ¡Le esperamos! 😊`
+  } catch (e) {
+    if (!codeOf(e)) throw e
+    return null
+  }
+}
+
 async function reply(db: BotDb, messageId: string, text: string | null, agent: string) {
   const state = await turnState(db, messageId)
   if (!state) return { send: false as const }
@@ -361,6 +390,8 @@ export const actions = {
     const p = z.object({ messageId: uuid, text: z.string().trim().min(1).max(4000), agent: z.string().max(40).default('agente') }).parse(body)
     const state = await turnState(db, p.messageId)
     if (!state) return { send: false as const }
+    const confirmation = state.executedThisTurn ? null : await bookAsked(db, state, p.messageId)
+    if (confirmation) return reply(db, p.messageId, confirmation, p.agent)
     const c = await catalog(db)
     const allowedAmounts = [...c.treatments.flatMap((t) => (t.priceCents ? [t.priceCents / 100] : [])), ...amountsIn(c.info), ...amountsIn(c.discounts)]
     const upcoming = (await db.rpc('bot_appointments', { p_conversation: state.conversationId })) as unknown[]
