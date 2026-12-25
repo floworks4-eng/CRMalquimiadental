@@ -239,6 +239,9 @@ describe('reserva en un solo mensaje', () => {
     const r = await actions.propose(db, { conversationId: m.conversationId, messageId: m.messageId, action: 'book', startsAt: at('09:30'), patientName: 'Rosa Quispe' })
     expect(r).toMatchObject({ ok: true, hecho: true })
     expect(Number(((await pg.query<{ c: number }>('select count(*) as c from public.appointments where starts_at = $1', [at('09:30')])).rows[0]).c)).toBe(1)
+    // El aviso del QR lo abre la plataforma, sin que el modelo tenga que derivar.
+    const qr = await pg.query<{ kind: string }>('select kind from public.wa_cases where conversation_id = $1', [m.conversationId])
+    expect(qr.rows.map((x) => x.kind)).toEqual(['billing'])
   })
   it('si faltaba el nombre, al darlo reserva sin volver a preguntar', async () => {
     const first = await send('+59172000002', 'quiero a las 12:30')

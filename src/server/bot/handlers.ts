@@ -56,7 +56,7 @@ const ERRORS: Record<string, string> = {
   SLOT_TAKEN: 'Ese horario no está disponible. Consulte de nuevo y ofrezca otras opciones.',
   NAME_REQUIRED: 'Falta el nombre y apellido de la persona que se atenderá.',
   TOO_MANY: 'Ya hay demasiadas citas futuras desde este número. Derive a recepción.',
-  NO_PROPOSAL: 'No hay nada por confirmar. Primero use proponer_cita.',
+  NO_PROPOSAL: 'No hay nada por confirmar. Primero use gestionar_cita.',
   EXPIRED: 'La propuesta venció. Vuelva a consultar horarios y proponer.',
   NEEDS_CONFIRMATION: 'Aún no hay un sí claro. Responda solo «¿Me confirma con un *Sí*?», sin repetir el resumen.',
   HUMAN_MODE: 'La conversación está en manos del equipo. No haga cambios.',
@@ -151,14 +151,16 @@ function brief(t: Claim, c: Catalog) {
   ].join('\n')
 }
 
+/** Ejecuta la propuesta. Toda reserva nueva avisa al equipo del QR aqui, la haga el modelo o la plataforma. */
 async function booked(db: BotDb, conversationId: string, messageId: string) {
   const r = (await db.rpc('bot_confirm', { p_conversation: conversationId, p_message: messageId })) as { action: string; startsAt: string; treatment: string | null; patientName: string | null }
   const address = (await catalog(db)).clinic.address
-  return { hecho: true, accion: r.action, nombre: r.patientName, servicio: r.treatment ?? 'Consulta', fechaYHora: when(r.startsAt), direccion: r.action === 'cancel' ? undefined : address }
+  const done = { hecho: true, accion: r.action, nombre: r.patientName, servicio: r.treatment ?? 'Consulta', fechaYHora: when(r.startsAt), direccion: r.action === 'cancel' ? undefined : address }
+  if (r.action === 'book') {
+    await openCase(db, { p_conversation: conversationId, p_kind: 'billing', p_priority: 'normal', p_summary: `Enviar QR Bs 150 · ${done.nombre} · ${done.fechaYHora}` })
+  }
+  return done
 }
-
-const askForQr = (db: BotDb, conversationId: string, done: { nombre: string | null; fechaYHora: string }) =>
-  openCase(db, { p_conversation: conversationId, p_kind: 'billing', p_priority: 'normal', p_summary: `Enviar QR Bs 150 · ${done.nombre} · ${done.fechaYHora}` })
 
 /** Lo que se le escribe al paciente cuando la plataforma confirma sin pasar por el modelo. */
 function confirmationText(done: { accion: string; direccion?: string | null }, startsAt: string) {
@@ -189,7 +191,6 @@ async function bookAsked(db: BotDb, state: TurnState, messageId: string) {
     if (/\b(me llamo|mi llamo|mi nombre es)\b/.test(said) && !said.includes(normalizeName(r.patientName).split(' ')[0])) return null
     await db.rpc('bot_accept_proposal', { p_proposal: r.proposalId, p_message: messageId })
     const done = await booked(db, state.conversationId, messageId)
-    await askForQr(db, state.conversationId, done)
     return confirmationText(done, asked[0])
   } catch (e) {
     if (!codeOf(e)) throw e
@@ -278,7 +279,6 @@ export const actions = {
     if (t.proposal && isClearYes(text) && asked.includes(localIso(t.proposal.startsAt).slice(11, 16))) {
       const done = await tool(() => booked(db, t.conversationId, p.messageId))
       if (done.ok) {
-        if (done.accion === 'book') await askForQr(db, t.conversationId, done)
         const r = await reply(db, p.messageId, confirmationText(done, t.proposal.startsAt), 'agenda')
         return { route: r.send ? ('send' as const) : ('stop' as const), reason: 'confirmed', ...r }
       }
