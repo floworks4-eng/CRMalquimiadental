@@ -114,10 +114,29 @@ function describeCatalog(c: Catalog) {
 
 /** Contexto que se entrega a los agentes. Se arma aqui para que n8n no decida que datos ve el modelo. */
 /** Datos del momento (sin historial ni mensajes nuevos): van al sistema del agente; el historial vive en su memoria. */
+/** Por qué la clínica no atiende esa fecha (según el CRM), o null si abre. Sin horarios cargados no se afirma nada. */
+function closedWhy(date: string, c: Pick<Catalog, 'hours' | 'holidays'>) {
+  const holiday = c.holidays.find((h) => h.date === date)
+  if (holiday) return `feriado: ${holiday.name}`
+  const h = c.hours.find((x) => x.weekday === new Date(`${date}T12:00:00Z`).getUTCDay())
+  return c.hours.length && (!h || h.closed) ? 'no se atiende ese día' : null
+}
+
+const dayName = (date: string) => `${DAYS[new Date(`${date}T12:00:00Z`).getUTCDay()]} ${date}`
+
+/** Primera fecha abierta a partir de la indicada. */
+function nextOpen(date: string, c: Pick<Catalog, 'hours' | 'holidays'>) {
+  let day = date
+  for (let i = 0; i < 14 && closedWhy(day, c); i++) day = addDays(day, 1)
+  return day
+}
+
 function stateOf(t: Claim, c: Catalog) {
+  const mark = (date: string) => (closedWhy(date, c) ? `${dayName(date)} (CERRADO)` : dayName(date))
   return [
-    `Fecha y hora actual en La Paz: ${when(new Date().toISOString())} (hoy es ${todayLaPaz()}).`,
-    `Próximos días: ${[1, 2, 3, 4, 5, 6, 7].map((i) => addDays(todayLaPaz(), i)).map((d) => `${DAYS[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${d}`).join(', ')}.`,
+    `Fecha y hora actual en La Paz: ${when(new Date().toISOString())} (hoy es ${mark(todayLaPaz())}).`,
+    `Mañana: ${mark(addDays(todayLaPaz(), 1))}. Próximos días: ${[1, 2, 3, 4, 5, 6, 7].map((i) => mark(addDays(todayLaPaz(), i))).join(', ')}.`,
+    'En los días marcados (CERRADO) no se atiende: nunca los ofrezca. Si piden uno, también diciendo «mañana», diga que ese día no atendemos y proponga el siguiente día abierto.',
     c.clinic.address ? `Dirección: ${c.clinic.address}.` : '',
     `Nombre de perfil de WhatsApp (no verificado): ${t.profileName ?? 'desconocido'}.`,
     t.patientName ? `Paciente registrado con este número: ${t.patientName}.` : 'Este número no está registrado como paciente.',
@@ -315,9 +334,13 @@ export const actions = {
     return tool(async () => {
       const treatment = await findTreatment(db, p.treatment)
       const today = todayLaPaz()
-      const from = p.from && p.from > today ? p.from : today
+      const asked = p.from && p.from > today ? p.from : today
+      const cat = await catalog(db)
+      // Si la fecha pedida esta cerrada, se buscan horas desde el siguiente dia abierto.
+      const why = p.from ? closedWhy(asked, cat) : null
+      const from = why ? nextOpen(asked, cat) : asked
       const last = addDays(from, 31)
-      const to = p.to && p.to >= from ? (p.to > last ? last : p.to) : addDays(from, 6)
+      const to = p.to && p.to >= from ? (p.to > last ? last : p.to) : why ? from : addDays(from, 6)
       const rows = ((await db.rpc('bot_slots', { p_treatment: treatment?.id ?? null, p_from: from, p_to: to })) ?? []) as { slot_start: string }[]
       const hour = (iso: string) => Number(localIso(iso).slice(11, 13))
       const all = rows.map((r) => new Date(r.slot_start).toISOString()).filter((s) => !p.part || (p.part === 'manana' ? hour(s) < 13 : hour(s) >= 13))
@@ -327,7 +350,7 @@ export const actions = {
       // Solo tres: repartidos en el dia pedido, o uno por dia (manana, mediodia, tarde) si el rango es amplio.
       const spread = (d: string[], i: number) => d[Math.min(d.length - 1, Math.floor((d.length * i) / 3))]
       const picked = days.length === 1 ? [...new Set([0, 1, 2].map((i) => spread(days[0], i)))] : days.map((d, i) => spread(d, i))
-      const hours = (await catalog(db)).hours
+      const hours = cat.hours
       const minutes = (hm: string | null) => Number(hm?.slice(0, 2)) * 60 + Number(hm?.slice(3, 5))
       // Libre: quedan al menos tres de cada cuatro turnos de 30 minutos del dia (o de la media jornada pedida).
       const free = days.length > 0 && days.every((d) => {
@@ -338,8 +361,11 @@ export const actions = {
         tratamiento: treatment?.name ?? 'Consulta',
         agendaLibre: free,
         horarios: picked.map((s) => ({ startsAt: localIso(s), texto: when(s) })),
-        nota: !picked.length ? 'Sin horarios en ese rango: pruebe otras fechas.'
-          : free ? 'Agenda libre: dígalo así, que puede venir a la hora que prefiera, y sugiera una.' : 'Ofrezca solo estos.',
+        nota: [
+          why ? `El ${dayName(asked)} la clínica está CERRADA (${why}): dígalo así, no ofrezca ese día; las horas de abajo son del ${dayName(from)}.` : '',
+          !picked.length ? 'Sin horarios en ese rango: pruebe otras fechas.'
+            : free ? 'Agenda libre: dígalo así, que puede venir a la hora que prefiera, y sugiera una.' : 'Ofrezca solo estos.',
+        ].filter(Boolean).join(' '),
       }
     })
   },
@@ -355,6 +381,12 @@ export const actions = {
         const iso = /[zZ]|[+-]\d\d:\d\d$/.test(p.startsAt) ? p.startsAt : `${p.startsAt.replace(' ', 'T')}-04:00`
         if (Number.isNaN(Date.parse(iso))) throw new Error('INVALID_PAYLOAD')
         start = new Date(iso).toISOString()
+      }
+      if (start && p.action !== 'cancel') {
+        const cat = await catalog(db)
+        const day = localDate(start)
+        const why = closedWhy(day, cat)
+        if (why) return { hecho: false, instruccion: `El ${dayName(day)} la clínica está CERRADA (${why}). Dígalo y ofrezca el ${dayName(nextOpen(day, cat))}. No se agendó nada.` }
       }
       const treatment = await findTreatment(db, p.treatment)
       const r = (await db.rpc('bot_propose', {

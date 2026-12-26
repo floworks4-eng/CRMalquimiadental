@@ -234,6 +234,19 @@ describe('reserva en un solo mensaje', () => {
     for (const text of ['¿tiene hora el martes a las 5?', 'tiene hora a las 5', 'no puedo a las 5', 'quiero a las 5 o a las 6', 'quiero el lunes a las 5', 'quiero mañana a las 5', 'quiero a las 10', 'quiero una cita', 'me duele desde las 5'])
       expect(asksToBook(text, tue, today), text).toBe(false)
   })
+  it('en un día cerrado no agenda y ofrece el siguiente día abierto', async () => {
+    let sunday = today
+    do sunday = new Date(Date.parse(`${sunday}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+    while (new Date(`${sunday}T12:00:00Z`).getUTCDay() !== 0)
+    const offered = (await actions.slots(db, { from: sunday, to: sunday })) as { nota: string; horarios: { startsAt: string }[] }
+    expect(offered.nota).toContain('CERRADA')
+    expect(offered.horarios.length).toBeGreaterThan(0)
+    for (const s of offered.horarios) expect(s.startsAt > `${sunday}T23`).toBe(true)
+    const m = await send('+59172000009', 'quiero mi cita el domingo a las 3')
+    const r = await actions.propose(db, { conversationId: m.conversationId, messageId: m.messageId, action: 'book', startsAt: `${sunday}T15:00:00-04:00`, patientName: 'Rosa Quispe' })
+    expect(r).toMatchObject({ ok: true, hecho: false })
+    expect((r as { instruccion: string }).instruccion).toContain('CERRADA')
+  })
   it('reserva en el mismo turno cuando el paciente ya pidió la hora', async () => {
     const m = await send('+59172000001', 'quiero mi cita a las 9:30')
     const r = await actions.propose(db, { conversationId: m.conversationId, messageId: m.messageId, action: 'book', startsAt: at('09:30'), patientName: 'Rosa Quispe' })
