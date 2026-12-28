@@ -93,12 +93,18 @@ export function triage(text: string): Escalation | null {
   return null
 }
 
+// Un «sí» es solo un «sí»: basta una palabra ajena («dime si atienden», «claro, primero el precio») para no ejecutar nada.
+const YES = new Set('si sip confirmo confirme confirmado confirmada confirmar hazlo hagalo agendalo anoteme anotame agende agendeme reserve reservalo dale ok okay oki correcto perfecto listo claro'.split(' '))
+const COURTESY = new Set('porfa porfavor por favor gracias muchas muchisimas ya bueno pues entonces la el mi su cita hora reserva esa ese asi me queda bien quiero agendar reservar doctor doctora senorita super genial excelente de acuerdo esta todo muy'.split(' '))
+
 /** Un «sí» inequívoco. Ante la duda es falso: el asistente vuelve a preguntar. */
 export function isClearYes(text: string) {
+  if (/[?¿]/.test(text)) return false
   // «siiii», «hazloo»: las letras repetidas no cambian el sentido.
-  const t = normalizeName(text).replace(/([aeiou])\1+/g, '$1')
-  if (/[?¿]|\b(no|pero|mejor|cambi\w*|otr[oa]|espera\w*|todavia|aun|tal vez|quizas?)\b/.test(t)) return false
-  return /👍|✅|\b(si|sip|confirmo|confirme|confirmad[oa]|confirmar|hazlo|hagalo|agendalo|anoteme|anotame|agende|agendeme|reserve|dale|ok|okay|oki|de acuerdo|correcto|perfecto|listo|claro|esta bien|por favor)\b/.test(t)
+  const t = normalizeName(text.replace(/audio transcrito:/gi, ' ')).replace(/([aeiou])\1+/g, '$1')
+  const words = t.match(/[a-z0-9]+/g) ?? []
+  if (!words.every((w) => YES.has(w) || COURTESY.has(w))) return false
+  return words.some((w) => YES.has(w)) || /👍|✅|\b(de acuerdo|esta bien|por favor|porfa|porfavor)\b/.test(t)
 }
 
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
@@ -109,7 +115,7 @@ const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes'
  */
 export function asksToBook(text: string, startsAt: string, today: string) {
   const t = normalizeName(text)
-  if (/[?¿]|\b(no|o|pero|tal vez|quizas?|espera\w*|todavia|aun|cambi\w*|cancel\w*|reprogram\w*|tiene\w*|hay|puede\w*|disponib\w*|cuanto|desde|hasta)\b/.test(t)) return false
+  if (/[?¿]|\b(no|o|pero|tal vez|quizas?|espera\w*|todavia|aun|cambi\w*|cancel\w*|reprogram\w*|tiene\w*|hay|puede\w*|disponib\w*|cuanto|desde|hasta|saber|dime|digame|pregunt\w*|consultar|atienden|abren|precio|cuesta)\b/.test(t)) return false
   if (!/\b(quiero|quisiera|agend\w*|reserv\w*|anot\w*|apart\w*|necesito|voy|ire|dale|si|ok|listo|por ?favor|porfa\w*|esta\w* bien|me queda)\b|^(el |a las |hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado)/.test(t)) return false
 
   const times = [...t.matchAll(/\b(?:a la|a las|las)\s+(\d{1,2})(?:[:.h](\d{2})| y (media))?\s*(am|pm)?|\b(\d{1,2}):(\d{2})\s*(am|pm)?|\b(\d{1,2})\s*(am|pm)\b/g)].map((m) => {
@@ -134,10 +140,12 @@ export function asksToBook(text: string, startsAt: string, today: string) {
 
 /* ───────── Control de la respuesta antes de enviarla ───────── */
 
-export type Violation = 'false_booking' | 'unknown_price' | 'medication'
+export type Violation = 'false_booking' | 'unknown_price' | 'medication' | 'false_payment'
 
 const CLAIM = /\b(cita|reserva)\b[^.!\n]{0,60}\b(confirmad|reservad|agendad|programad|registrad|cancelad|reprogramad)[oa]|\b(quedo|queda|he|hemos|ha sido) (agendad|reservad|confirmad|cancelad|reprogramad)|\bya (le |lo |la )?(agende|reserve|confirme|cancele)\b/
 const DRUGS = /\b(ibuprofeno|paracetamol|amoxicilina|ketorolaco|diclofenaco|metamizol|naproxeno|clindamicina|metronidazol|antibiotico\w*)\b|\b\d+\s?mg\b/
+// El asistente no puede verificar pagos: una foto de un comprobante no prueba nada.
+const PAID = /\b(pago|deposito|transferencia|comprobante)\b[^.!\n]{0,40}\b(recibid|confirmad|verificad|acreditad|validad)[oa]|\b(recibimos|confirmamos|verificamos) (su|el) (pago|deposito|transferencia)/
 const AMOUNT = /(?:\bbs\.?\s*|\bbob\s*)(\d[\d.,]*)|(\d[\d.,]*)\s*(?:bs\b|bolivianos)/g
 
 const toNumber = (s: string) => Number(s.replace(/[.,]$/, '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.'))
@@ -147,6 +155,7 @@ export function reviewReply(text: string, ctx: { allowedAmounts: number[]; execu
   // Las preguntas («¿Confirma que desea reservar?») no afirman nada.
   const statements = normalizeName(text.replace(/¿[^?]*\?/g, ' '))
   if (!ctx.executedThisTurn && (ctx.pendingProposal || !ctx.hasAppointments) && CLAIM.test(statements)) return 'false_booking'
+  if (PAID.test(statements)) return 'false_payment'
   if (amountsIn(text).some((a) => !ctx.allowedAmounts.includes(a))) return 'unknown_price'
   if (DRUGS.test(normalizeName(text))) return 'medication'
   return null
@@ -155,11 +164,12 @@ export function reviewReply(text: string, ctx: { allowedAmounts: number[]; execu
 /* ───────── Mensajes fijos ───────── */
 
 export const MESSAGES = {
-  emergency: (phone: string) =>
-    `Lo que describe puede ser una urgencia. Por favor acuda *ahora* a un servicio de emergencias o llame a su número local de emergencias; no espere una respuesta por este medio. Ya avisé al equipo de la clínica${phone ? ` y también puede llamar al ${phone}` : ''}.`,
+  emergency: (phone: string, alerted = true) =>
+    `Lo que describe puede ser una urgencia. Por favor acuda *ahora* a un servicio de emergencias o llame a su número local de emergencias; no espere una respuesta por este medio.${alerted ? ' Ya avisé al equipo de la clínica' : ''}${phone ? `${alerted ? ' y también' : ' También'} puede llamar al ${phone}` : ''}.`,
   complaintAck: 'Recibimos su mensaje. Lo pasé directamente al equipo de la clínica para que una persona lo atienda.',
   human: 'Con gusto. Ya avisé al equipo para que una persona continúe esta conversación.',
   optOut: 'Entendido, no le enviaremos más recordatorios ni seguimientos. Si nos vuelve a escribir, con gusto le atendemos.',
-  failure: 'Disculpe, tuve un inconveniente para responder. Ya avisé al equipo para que le atienda una persona.',
+  failure: 'Disculpe, tuve un inconveniente para responder. Ya avisé al equipo para que le atienda una persona. Si es una urgencia, no espere: acuda a un servicio de emergencias.',
+  unreadable: 'Disculpe, no pude abrir bien su audio o imagen 🙏 ¿Me escribe su consulta?',
   blocked: 'Prefiero que el equipo le confirme ese dato para no darle información equivocada. Ya les pasé su consulta.',
 } as const

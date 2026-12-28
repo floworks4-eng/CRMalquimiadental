@@ -131,6 +131,10 @@ function nextOpen(date: string, c: Pick<Catalog, 'hours' | 'holidays'>) {
   return day
 }
 
+/** Los nombres los escribe cualquiera y van al mensaje de sistema: solo letras, pocas palabras, sin saltos de línea. */
+const safeName = (name: string | null | undefined) =>
+  (name ?? '').replace(/[^\p{L}\p{M}' -]+/gu, ' ').trim().split(/\s+/).slice(0, 5).join(' ').slice(0, 60)
+
 function stateOf(t: Claim, c: Catalog) {
   const mark = (date: string) => (closedWhy(date, c) ? `${dayName(date)} (CERRADO)` : dayName(date))
   return [
@@ -138,18 +142,18 @@ function stateOf(t: Claim, c: Catalog) {
     `Mañana: ${mark(addDays(todayLaPaz(), 1))}. Próximos días: ${[1, 2, 3, 4, 5, 6, 7].map((i) => mark(addDays(todayLaPaz(), i))).join(', ')}.`,
     'En los días marcados (CERRADO) no se atiende: nunca los ofrezca. Si piden uno, también diciendo «mañana», diga que ese día no atendemos y proponga el siguiente día abierto.',
     c.clinic.address ? `Dirección: ${c.clinic.address}.` : '',
-    `Nombre de perfil de WhatsApp (no verificado): ${t.profileName ?? 'desconocido'}.`,
-    t.patientName ? `Paciente registrado con este número: ${t.patientName}.` : 'Este número no está registrado como paciente.',
-    t.fromAd ? `Llegó desde el anuncio: ${t.fromAd}.` : '',
+    `Nombre de perfil de WhatsApp (no verificado): ${safeName(t.profileName) || 'desconocido'}.`,
+    t.patientName ? `Paciente registrado con este número: ${safeName(t.patientName)}.` : 'Este número no está registrado como paciente.',
+    t.fromAd ? `Llegó desde el anuncio: ${t.fromAd.replace(/\s+/g, ' ').slice(0, 80)}.` : '',
     `Etapa comercial: ${t.leadStage}.`,
     c.discounts
       ? `DESCUENTOS VIGENTES (menciónelos si pregunta precio o duda; ofrezca solo estos, sin calcular precios finales ni inventar otros):\n${c.discounts}`
       : 'No hay descuentos vigentes: no ofrezca ninguno.',
     t.appointments.length
-      ? `Citas futuras:\n${t.appointments.map((a) => `- id ${a.id} · ${a.treatment ?? 'consulta'} · ${when(a.startsAt)} · ${a.status}${a.patientName ? ` · de ${a.patientName}` : ''}`).join('\n')}`
+      ? `Citas futuras:\n${t.appointments.map((a) => `- id ${a.id} · ${a.treatment ?? 'consulta'} · ${when(a.startsAt)} · ${a.status}${a.patientName ? ` · de ${safeName(a.patientName)}` : ''}`).join('\n')}`
       : 'No tiene citas futuras.',
     t.proposal
-      ? `PROPUESTA PENDIENTE DE CONFIRMAR: ${t.proposal.action} · ${t.proposal.treatment ?? ''} · ${when(t.proposal.startsAt)} · ${t.proposal.patientName ?? ''}.`
+      ? `PROPUESTA PENDIENTE DE CONFIRMAR: ${t.proposal.action} · ${t.proposal.treatment ?? ''} · ${when(t.proposal.startsAt)} · ${safeName(t.proposal.patientName)}.`
       : 'No hay propuesta pendiente.',
     `Tratamientos disponibles: ${c.treatments.map((x) => x.name).join(', ') || 'ninguno cargado. Agende igual como consulta de 30 minutos, sin pedir tratamiento.'}`,
   ]
@@ -252,13 +256,21 @@ async function escalate(db: BotDb, messageId: string, kind: Escalation, summary:
     await db.rpc('bot_opt_out', { p_conversation: state.conversationId })
     return reply(db, messageId, MESSAGES.optOut, 'baja')
   }
-  await openCase(db, {
-    p_conversation: state.conversationId,
-    p_kind: kind,
-    p_priority: kind === 'emergency' ? 'urgent' : kind === 'complaint' ? 'high' : 'normal',
-    p_summary: summary || state.text,
-  })
-  const text = kind === 'emergency' ? MESSAGES.emergency(c.clinic.phone ?? '') : kind === 'human_request' ? MESSAGES.human : c.ackComplaints ? MESSAGES.complaintAck : null
+  let alerted = true
+  try {
+    await openCase(db, {
+      p_conversation: state.conversationId,
+      p_kind: kind,
+      p_priority: kind === 'emergency' ? 'urgent' : kind === 'complaint' ? 'high' : 'normal',
+      p_summary: summary || state.text,
+    })
+  } catch (e) {
+    // La indicación de urgencia sale aunque el aviso al equipo falle, y sin decir que se avisó.
+    if (kind !== 'emergency') throw e
+    alerted = false
+    console.error('bot', 'aviso de urgencia', (e as Error).message)
+  }
+  const text = kind === 'emergency' ? MESSAGES.emergency(c.clinic.phone ?? '', alerted) : kind === 'human_request' ? MESSAGES.human : c.ackComplaints ? MESSAGES.complaintAck : null
   return reply(db, messageId, text, kind)
 }
 
@@ -288,6 +300,10 @@ export const actions = {
     const t = (await db.rpc('bot_claim_turn', { p_message: p.messageId })) as Claim
     if (!t.proceed) return { route: t.retry ? ('wait' as const) : ('stop' as const), reason: t.reason }
     const text = t.pending.map((x) => x.body ?? '').join('\n')
+    if (t.pending.every((x) => /^(Audio transcrito|Imagen recibida \(descripción no diagnóstica\)): no se pudo procesar$/.test(x.body ?? ''))) {
+      const r = await reply(db, p.messageId, MESSAGES.unreadable, 'medio')
+      return { route: r.send ? ('send' as const) : ('stop' as const), reason: 'unreadable', ...r }
+    }
     const kind = triage(text)
     if (kind) {
       const r = await escalate(db, p.messageId, kind, text)
@@ -295,7 +311,15 @@ export const actions = {
     }
     // Un «sí» a lo que se acaba de preguntar se ejecuta aquí: el modelo a veces vuelve a preguntar en vez de confirmar.
     const asked = [...t.history].reverse().find((h) => h.direction === 'out')?.body ?? ''
-    if (t.proposal && isClearYes(text) && asked.includes(localIso(t.proposal.startsAt).slice(11, 16))) {
+    const q = t.proposal
+    const accepted =
+      !!q &&
+      asked.includes('?') &&
+      asked.includes(localIso(q.startsAt).slice(11, 16)) &&
+      // Cancelar solo se ejecuta si lo que se preguntó fue cancelar.
+      (q.action !== 'cancel' || /cancel/i.test(asked)) &&
+      (isClearYes(text) || (q.action === 'book' && asksToBook(text, localIso(q.startsAt), todayLaPaz())))
+    if (t.proposal && accepted) {
       const done = await tool(() => booked(db, t.conversationId, p.messageId))
       if (done.ok) {
         const r = await reply(db, p.messageId, confirmationText(done, t.proposal.startsAt), 'agenda')
@@ -322,6 +346,7 @@ export const actions = {
     return tool(async () => {
       const state = await turnState(db, p.messageId)
       if (!state || state.conversationId !== p.conversationId) throw new Error('NOT_FOUND')
+      if (!/^[\p{L}\p{M}' .-]+$/u.test(p.name)) throw new Error('NAME_REQUIRED')
       await db.rpc('bot_save_contact', { p_conversation: p.conversationId, p_name: p.name, p_age: p.age ?? null })
       return { guardado: true, instruccion: 'Datos guardados en el CRM. Siga con la cita sin volver a pedirlos.' }
     })
@@ -452,7 +477,7 @@ export const actions = {
     if (!violation) return reply(db, p.messageId, p.text, p.agent)
     await openCase(db, {
       p_conversation: state.conversationId,
-      p_kind: violation === 'false_booking' ? 'appointment' : violation === 'unknown_price' ? 'billing' : 'clinical',
+      p_kind: violation === 'false_booking' ? 'appointment' : violation === 'unknown_price' || violation === 'false_payment' ? 'billing' : 'clinical',
       p_priority: 'high',
       p_summary: `Respuesta bloqueada (${violation}). Consulta: ${state.text}`.slice(0, 1000),
     })
