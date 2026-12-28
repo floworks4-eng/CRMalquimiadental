@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { formatBs } from '@/lib/domain/money'
 import { normalizeName } from '@/lib/domain/text'
 import { addDays, localDate, todayLaPaz } from '@/lib/domain/time'
-import { MESSAGES, amountsIn, asksToBook, isClearYes, parseInbound, reviewReply, triage, type Escalation } from './rules'
+import { MESSAGES, amountsIn, asksToBook, isClearYes, otherPersonName, parseInbound, plainRequest, reviewReply, triage, type Escalation } from './rules'
 import { sendDoctorAlert, type DoctorAlert } from './mail'
 
 export type BotDb = { rpc: (fn: string, args: Record<string, unknown>) => Promise<unknown> }
@@ -204,10 +204,13 @@ async function bookAsked(db: BotDb, state: TurnState, messageId: string) {
   const rows = ((await db.rpc('bot_slots', { p_treatment: null, p_from: today, p_to: addDays(today, 6) })) ?? []) as { slot_start: string }[]
   const asked = [...new Set(rows.map((r) => new Date(r.slot_start).toISOString()))].filter((s) => asksToBook(state.text, localIso(s), today))
   if (asked.length !== 1) return null
+  // Cita para otra persona: nunca se agenda a nombre de quien escribe.
+  const other = otherPersonName([state.text, ...((await db.rpc('bot_recent_inbound', { p_message: messageId })) as string[])])
+  if (other === '') return null
   try {
     const r = (await db.rpc('bot_propose', {
       p_conversation: state.conversationId, p_action: 'book', p_treatment: null, p_starts_at: asked[0],
-      p_patient_name: null, p_appointment: null, p_note: null,
+      p_patient_name: other, p_appointment: null, p_note: null,
     })) as { proposalId: string; patientName: string }
     // Dio un nombre y no quedo guardado: no se agenda a nombre de otro.
     const said = normalizeName(state.text)
@@ -421,7 +424,7 @@ export const actions = {
       const state = p.action === 'book' ? await turnState(db, p.messageId) : null
       if (state && state.conversationId === p.conversationId) {
         const said = [state.text, ...((await db.rpc('bot_recent_inbound', { p_message: p.messageId })) as string[])]
-        const doubts = /[?¿]|\b(no|pero|espera\w*)\b/i.test(state.text)
+        const doubts = /[?¿]|\b(no|pero|espera\w*)\b/i.test(plainRequest(state.text))
         if (!doubts && said.some((text) => asksToBook(text, localIso(r.startsAt), todayLaPaz()))) {
           await db.rpc('bot_accept_proposal', { p_proposal: r.proposalId, p_message: p.messageId })
           return booked(db, p.conversationId, p.messageId)

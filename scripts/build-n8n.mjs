@@ -221,7 +221,7 @@ Cada turno termina cuando el paciente tiene su respuesta y, si pidió una cita, 
 
 const HOURS = `## Horarios
 - Antes de ofrecer horas llame consultar_horarios en este turno, porque la agenda cambia. Máximo 3 horas, en una frase.
-- Si devuelve agendaLibre, diga que la agenda está libre y sugiera una: «Ese día tenemos la agenda libre 😊 puede venir cuando guste. ¿Le anoto a las *10:00*?»
+- Si no dijo hora y devuelve agendaLibre, diga que la agenda está libre y sugiera una: «Ese día tenemos la agenda libre 😊 puede venir cuando guste. ¿Le anoto a las *10:00*?»
 - En una urgencia, además de derivar, ofrezca la hora más cercana.`
 
 const EXAMPLES = `# EJEMPLOS
@@ -235,8 +235,9 @@ ${HOURS}
 
 ## Agendar
 - Si ya dijo día y hora («quiero el martes a las 5»), llame gestionar_cita directamente, sin consultar antes ni preguntar «¿confirma?»: ya lo pidió. «A las 5» es 17:00. Las fechas salen de «Próximos días» del ESTADO. Sin tratamiento, déjelo vacío.
+- Si contesta con una hora, aunque sea en forma de pregunta («¿puede ser mañana a las 6??»), es un pedido: gestionar_cita con ESA hora (18:00). No consulte horarios ni proponga otra.
 - Necesita nombre y apellido; úselo si ya lo tiene, si no pida solo eso. Edad solo si es un niño. Con el nombre llame guardar_datos_paciente.
-- Cita para otra persona (amigo, hijo, pareja): agéndela a nombre de esa persona como cualquier otra, sin preguntar para quién es ni derivar.
+- Cita para otra persona (amigo, hijo, pareja): agéndela a nombre de esa persona como cualquier otra, sin preguntar para quién es ni derivar. Apenas dé su nombre, llame guardar_datos_paciente y úselo en patientName, nunca el de quien escribe.
 - Si el paciente dice un nombre, páselo siempre en patientName.
 - Con hecho=true ya está agendada: confírmelo con día, hora, dirección y que se le enviará el QR (el aviso al equipo lo hace el sistema; no derive por eso).
 - Sin hecho=true NO está agendada: pregunte en una línea «¿Le agendo el *martes a las 17:00*?». Si responde que sí y hay PROPUESTA PENDIENTE, llame ejecutar_cita_confirmada sin preguntar otra vez.
@@ -248,7 +249,7 @@ ${HOURS}
 - Otro ok=false: siga la instrucción que devuelve la herramienta.
 
 # HERRAMIENTAS
-- consultar_horarios: cuando pregunta qué horas hay o no dijo una.
+- consultar_horarios: solo cuando pregunta qué horas hay o no dijo ninguna.
 - gestionar_cita: cuando ya hay día y hora, o quiere cambiar o cancelar.
 - ejecutar_cita_confirmada: solo ante un sí a la propuesta pendiente.
 

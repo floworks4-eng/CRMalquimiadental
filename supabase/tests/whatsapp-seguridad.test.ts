@@ -1,6 +1,8 @@
 // Intentos de manipulación y fallos: se revisa lo que quedó en la base, no solo el texto de la respuesta.
 import { beforeAll, describe, expect, it } from 'vitest'
 import { actions, type BotDb } from '../../src/server/bot/handlers'
+import { asksToBook } from '../../src/server/bot/rules'
+import { todayLaPaz } from '../../src/lib/domain/time'
 import { ID, as, createDb, type Db } from './harness'
 
 let pg: Db
@@ -112,6 +114,23 @@ describe('confirmaciones', () => {
       and tstzrange(x.starts_at, x.ends_at) && tstzrange(y.starts_at, y.ends_at) and (x.dentist_id = y.dentist_id or x.cabinet_id = y.cabinet_id)
       where x.status <> 'cancelled' and y.status <> 'cancelled'`)).toBe(0)
   })
+})
+
+describe('pedido cortés con hora', () => {
+  it('«¿puede ser a las 6??» agenda a las 18:00 a nombre del hermano aunque el modelo proponga otra hora', async () => {
+    const a = await send('+59175000010', 'Claro lo quiero agendar para mi hermano se llama Alexandro Rojas')
+    await actions.reply(db, { messageId: a.messageId, text: '¿A qué hora le queda bien?', agent: 'agenda' })
+    // Un día hábil de esta semana: la reserva directa solo mira los próximos 7 días.
+    const dia = [1, 2, 3, 4].map((n) => new Date(Date.parse(`${todayLaPaz()}T12:00:00Z`) + n * 86_400_000)).find((d) => d.getUTCDay() >= 1 && d.getUTCDay() <= 5)!
+    const nombre = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][dia.getUTCDay()]
+    const b = await send('+59175000010', `Puede ser el ${nombre} a las 6??`)
+    const r = (await actions.reply(db, { messageId: b.messageId, text: '¿Le anoto a las *15:00*?', agent: 'agenda' })) as { text: string }
+    expect(r.text).toContain('18:00')
+    const citas = await pg.query("select p.full_name from public.appointments x join public.patients p on p.id = x.patient_id where p.phone_raw = '+59175000010'")
+    expect(citas.rows).toEqual([{ full_name: 'Alexandro Rojas' }])
+  })
+  it.each(['¿Podría ser el lunes a las 5? Aunque primero quiero saber el precio', 'puede ser el lunes a las 5 o a las 6?', 'puede ser más tarde?'])(
+    'sigue sin agendar: %s', (texto) => expect(asksToBook(texto, at('17:00'), '2000-01-01')).toBe(false))
 })
 
 describe('citas y fichas de otros', () => {

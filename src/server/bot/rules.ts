@@ -107,6 +107,26 @@ export function isClearYes(text: string) {
   return words.some((w) => YES.has(w)) || /👍|✅|\b(de acuerdo|esta bien|por favor|porfa|porfavor)\b/.test(t)
 }
 
+/** «¿Puede ser mañana a las 6??» es un pedido cortés, no una consulta: se quita la fórmula y sus signos. */
+export function plainRequest(text: string) {
+  const t = normalizeName(text)
+  const m = t.match(/^[¿\s]*(?:(?:si|bueno|ya|entonces|claro|ok)[ ,]+)*(?:puede|podria) ser(?: que)?[ ,]*/)
+  return m ? t.slice(m[0].length).replace(/[?\s]+$/, '') : t
+}
+
+/**
+ * Nombre a usar cuando la cita es para otra persona: «para mi hermano, se llama Alexandro Rojas».
+ * `null`: no se habla de otra persona. `''`: sí, pero no dio el nombre completo.
+ */
+export function otherPersonName(texts: string[]) {
+  if (!texts.some((t) => /\bpara (mi|un|una) (herman|hij|mam|pap|espos|pareja|amig|novi|abuel|sobrin|prim|tio|tia|familiar)/.test(normalizeName(t)))) return null
+  for (const t of texts) {
+    const name = t.match(/\bse llama\s+(\p{L}{2,}(?:\s+\p{L}{2,}){1,3})/iu)?.[1]
+    if (name) return name
+  }
+  return ''
+}
+
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
 
 /**
@@ -114,7 +134,7 @@ const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes'
  * u otro dia es falso y el asistente pide el «sí». `startsAt` y `today` son de La Paz.
  */
 export function asksToBook(text: string, startsAt: string, today: string) {
-  const t = normalizeName(text)
+  const t = plainRequest(text)
   if (/[?¿]|\b(no|o|pero|tal vez|quizas?|espera\w*|todavia|aun|cambi\w*|cancel\w*|reprogram\w*|tiene\w*|hay|puede\w*|disponib\w*|cuanto|desde|hasta|saber|dime|digame|pregunt\w*|consultar|atienden|abren|precio|cuesta)\b/.test(t)) return false
   if (!/\b(quiero|quisiera|agend\w*|reserv\w*|anot\w*|apart\w*|necesito|voy|ire|dale|si|ok|listo|por ?favor|porfa\w*|esta\w* bien|me queda)\b|^(el |a las |hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado)/.test(t)) return false
 

@@ -235,7 +235,8 @@ describe('reserva en un solo mensaje', () => {
       expect(asksToBook(text, tue, today), text).toBe(false)
   })
   it('en un día cerrado no agenda y ofrece el siguiente día abierto', async () => {
-    let sunday = today
+    // Fecha real: un domingo fijo queda en el pasado y la prueba deja de medir nada.
+    let sunday = new Date().toLocaleDateString('en-CA', { timeZone: 'America/La_Paz' })
     do sunday = new Date(Date.parse(`${sunday}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
     while (new Date(`${sunday}T12:00:00Z`).getUTCDay() !== 0)
     const offered = (await actions.slots(db, { from: sunday, to: sunday })) as { nota: string; horarios: { startsAt: string }[] }
