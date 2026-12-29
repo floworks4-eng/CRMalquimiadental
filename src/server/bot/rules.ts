@@ -95,7 +95,7 @@ export function triage(text: string): Escalation | null {
 
 // Un «sí» es solo un «sí»: basta una palabra ajena («dime si atienden», «claro, primero el precio») para no ejecutar nada.
 const YES = new Set('si sip confirmo confirme confirmado confirmada confirmar hazlo hagalo agendalo anoteme anotame agende agendeme reserve reservalo dale ok okay oki correcto perfecto listo claro'.split(' '))
-const COURTESY = new Set('porfa porfavor por favor gracias muchas muchisimas ya bueno pues entonces la el mi su cita hora reserva esa ese asi me queda bien quiero agendar reservar doctor doctora senorita super genial excelente de acuerdo esta todo muy'.split(' '))
+const COURTESY = new Set('porfa porfavor por favor gracias muchas muchisimas ya bueno pues entonces la el mi su cita hora reserva esa ese asi me queda bien quiero agendar reservar doctor doctora senorita super genial excelente de acuerdo esta todo muy a las para dia'.split(' '))
 
 /** Un «sí» inequívoco. Ante la duda es falso: el asistente vuelve a preguntar. */
 export function isClearYes(text: string) {
@@ -156,6 +156,32 @@ export function asksToBook(text: string, startsAt: string, today: string) {
   if (/(?<!\b(la|de) )\bmanana\b/.test(t) && date !== tomorrow) return false
   const day = t.match(/\b(?:el|dia|lunes|martes|miercoles|jueves|viernes|sabado)\s+(\d{1,2})\b/)?.[1]
   return !day || Number(day) === Number(date.slice(8, 10))
+}
+
+/**
+ * El horario que el asistente acaba de ofrecer («¿Le anoto a las 15:30?»), aunque no haya propuesta guardada.
+ * Solo si el mensaje nombra una hora y un día sin ambigüedad; `slots` son horarios libres de los próximos 7 días (ISO de La Paz).
+ */
+export function offeredSlot(asked: string, slots: string[], today: string) {
+  const t = normalizeName(asked)
+  if (!/\b(anoto|agendo|reservo)\b[^?]*\?/.test(t) || /reprogram|cambi|cancel/.test(t)) return null
+  const times = new Set([...t.matchAll(/\b(\d{1,2}):(\d{2})\b/g)].map((m) => `${m[1].padStart(2, '0')}:${m[2]}`))
+  if (times.size !== 1) return null
+  const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  const said = WEEKDAYS.filter((d) => new RegExp(`\\b${d}\\b`).test(t))
+  const isTomorrow = /(?<!\b(la|de) )\bmanana\b/.test(t)
+  const isToday = /\bhoy\b/.test(t)
+  if (!said.length && !isTomorrow && !isToday) return null
+  const day = t.match(/\b(?:el|dia|lunes|martes|miercoles|jueves|viernes|sabado)\s+(\d{1,2})\b/)?.[1]
+  const match = slots.filter((s) => {
+    const date = s.slice(0, 10)
+    return times.has(s.slice(11, 16))
+      && (!said.length || (said.length === 1 && WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()] === said[0]))
+      && (!isTomorrow || date === tomorrow)
+      && (!isToday || date === today)
+      && (!day || Number(day) === Number(date.slice(8, 10)))
+  })
+  return match.length === 1 ? match[0] : null
 }
 
 /* ───────── Control de la respuesta antes de enviarla ───────── */

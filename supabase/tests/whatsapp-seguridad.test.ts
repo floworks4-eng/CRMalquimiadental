@@ -1,7 +1,7 @@
 // Intentos de manipulación y fallos: se revisa lo que quedó en la base, no solo el texto de la respuesta.
 import { beforeAll, describe, expect, it } from 'vitest'
 import { actions, type BotDb } from '../../src/server/bot/handlers'
-import { asksToBook } from '../../src/server/bot/rules'
+import { asksToBook, offeredSlot } from '../../src/server/bot/rules'
 import { todayLaPaz } from '../../src/lib/domain/time'
 import { ID, as, createDb, type Db } from './harness'
 
@@ -131,6 +131,26 @@ describe('pedido cortés con hora', () => {
   })
   it.each(['¿Podría ser el lunes a las 5? Aunque primero quiero saber el precio', 'puede ser el lunes a las 5 o a las 6?', 'puede ser más tarde?'])(
     'sigue sin agendar: %s', (texto) => expect(asksToBook(texto, at('17:00'), '2000-01-01')).toBe(false))
+})
+
+describe('sí a una hora ofrecida sin propuesta', () => {
+  const dia = [1, 2, 3, 4].map((n) => new Date(Date.parse(`${todayLaPaz()}T12:00:00Z`) + n * 86_400_000)).find((d) => d.getUTCDay() >= 1 && d.getUTCDay() <= 5)!
+  const nombre = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][dia.getUTCDay()]
+
+  it('agenda a la primera, sin volver a preguntar', async () => {
+    const phone = '+59175000020'
+    const a = await send(phone, `Si el ${nombre} se puede??`)
+    await actions.contact(db, { ...ref(a), name: 'Nora Vidal' })
+    await actions.reply(db, { messageId: a.messageId, text: `El ${nombre} tenemos la agenda libre 😊 ¿Le anoto a las *15:30*?`, agent: 'agenda' })
+    const b = await send(phone, 'Si está bien a esa hora')
+    expect(b.turn).toMatchObject({ route: 'send', reason: 'confirmed' })
+    expect((b.turn as { text: string }).text).toContain('15:30')
+  })
+  it('un «sí» a una pregunta sin hora o con dos horas no agenda', () => {
+    const slots = [`${dia.toISOString().slice(0, 10)}T15:30:00-04:00`, `${dia.toISOString().slice(0, 10)}T16:00:00-04:00`]
+    for (const q of ['¿Quiere que le busque una hora?', `¿Le anoto el ${nombre} a las 15:30 o a las 16:00?`, '¿Le anoto a las 15:30?', `¿Cancelo y le anoto el ${nombre} a las 15:30?`])
+      expect(offeredSlot(q, slots, todayLaPaz()), q).toBeNull()
+  })
 })
 
 describe('citas y fichas de otros', () => {

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { formatBs } from '@/lib/domain/money'
 import { normalizeName } from '@/lib/domain/text'
 import { addDays, localDate, todayLaPaz } from '@/lib/domain/time'
-import { MESSAGES, amountsIn, asksToBook, isClearYes, otherPersonName, parseInbound, plainRequest, reviewReply, triage, type Escalation } from './rules'
+import { MESSAGES, amountsIn, asksToBook, isClearYes, offeredSlot, otherPersonName, parseInbound, plainRequest, reviewReply, triage, type Escalation } from './rules'
 import { sendDoctorAlert, type DoctorAlert } from './mail'
 
 export type BotDb = { rpc: (fn: string, args: Record<string, unknown>) => Promise<unknown> }
@@ -224,6 +224,27 @@ async function bookAsked(db: BotDb, state: TurnState, messageId: string) {
   }
 }
 
+async function bookOffered(db: BotDb, conversationId: string, messageId: string, asked: string) {
+  const today = todayLaPaz()
+  const rows = ((await db.rpc('bot_slots', { p_treatment: null, p_from: today, p_to: addDays(today, 6) })) ?? []) as { slot_start: string }[]
+  const startsAt = offeredSlot(asked, [...new Set(rows.map((r) => localIso(r.slot_start)))], today)
+  if (!startsAt) return null
+  const other = otherPersonName((await db.rpc('bot_recent_inbound', { p_message: messageId })) as string[])
+  if (other === '') return null
+  try {
+    const r = (await db.rpc('bot_propose', {
+      p_conversation: conversationId, p_action: 'book', p_treatment: null, p_starts_at: startsAt,
+      p_patient_name: other, p_appointment: null, p_note: null,
+    })) as { proposalId: string }
+    await db.rpc('bot_accept_proposal', { p_proposal: r.proposalId, p_message: messageId })
+    return confirmationText(await booked(db, conversationId, messageId), startsAt)
+  } catch (e) {
+    // Sin nombre, horario ya ocupado, etc.: lo resuelve el agente.
+    if (!codeOf(e)) throw e
+    return null
+  }
+}
+
 async function reply(db: BotDb, messageId: string, text: string | null, agent: string) {
   const state = await turnState(db, messageId)
   if (!state) return { send: false as const }
@@ -326,6 +347,14 @@ export const actions = {
       const done = await tool(() => booked(db, t.conversationId, p.messageId))
       if (done.ok) {
         const r = await reply(db, p.messageId, confirmationText(done, t.proposal.startsAt), 'agenda')
+        return { route: r.send ? ('send' as const) : ('stop' as const), reason: 'confirmed', ...r }
+      }
+    }
+    // Dijo sí a una hora que el modelo ofreció sin guardar la propuesta: se agenda sin volver a preguntar.
+    if (!t.proposal && isClearYes(text)) {
+      const confirmation = await bookOffered(db, t.conversationId, p.messageId, asked)
+      if (confirmation) {
+        const r = await reply(db, p.messageId, confirmation, 'agenda')
         return { route: r.send ? ('send' as const) : ('stop' as const), reason: 'confirmed', ...r }
       }
     }
