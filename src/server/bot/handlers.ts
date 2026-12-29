@@ -232,12 +232,12 @@ function contradictsDay(asked: string, startsAt: string) {
   return !!days && !days.includes(normalizeName(weekday))
 }
 
-async function bookOffered(db: BotDb, conversationId: string, messageId: string, asked: string) {
+async function bookOffered(db: BotDb, conversationId: string, messageId: string, asked: string, text: string) {
   const today = todayLaPaz()
   const rows = ((await db.rpc('bot_slots', { p_treatment: null, p_from: today, p_to: addDays(today, 6) })) ?? []) as { slot_start: string }[]
   const startsAt = offeredSlot(asked, [...new Set(rows.map((r) => localIso(r.slot_start)))], today)
-  if (!startsAt) return null
-  const other = otherPersonName((await db.rpc('bot_recent_inbound', { p_message: messageId })) as string[])
+  if (!startsAt || !(isClearYes(text) || asksToBook(text, startsAt, today))) return null
+  const other = otherPersonName([text, ...((await db.rpc('bot_recent_inbound', { p_message: messageId })) as string[])])
   if (other === '') return null
   try {
     const r = (await db.rpc('bot_propose', {
@@ -367,8 +367,8 @@ export const actions = {
       }
     }
     // Dijo sí a la hora recién ofrecida y no hay propuesta de esa hora (ninguna, o una vieja): se agenda sin volver a preguntar.
-    if (!sameAsAsked && isClearYes(text)) {
-      const confirmation = await bookOffered(db, t.conversationId, p.messageId, asked)
+    if (!sameAsAsked) {
+      const confirmation = await bookOffered(db, t.conversationId, p.messageId, asked, text)
       if (confirmation) {
         const r = await reply(db, p.messageId, confirmation, 'agenda')
         return { route: r.send ? ('send' as const) : ('stop' as const), reason: 'confirmed', ...r }
@@ -462,13 +462,17 @@ export const actions = {
         if (why) return { hecho: false, instruccion: `El ${dayName(day)} la clínica está CERRADA (${why}). Dígalo y ofrezca el ${dayName(nextOpen(day, cat))}. No se agendó nada.` }
       }
       const treatment = await findTreatment(db, p.treatment)
+      const turn = p.action === 'book' ? await turnState(db, p.messageId) : null
+      const state = turn?.conversationId === p.conversationId ? turn : null
+      const said = state ? [state.text, ...((await db.rpc('bot_recent_inbound', { p_message: p.messageId })) as string[])] : []
+      // Cita para otra persona: sin su nombre no queda a nombre de quien escribe.
+      const other = !p.patientName && said.length ? otherPersonName(said) : null
+      if (other === '') throw new Error('NAME_REQUIRED')
       const r = (await db.rpc('bot_propose', {
         p_conversation: p.conversationId, p_action: p.action, p_treatment: treatment?.id ?? null, p_starts_at: start,
-        p_patient_name: p.patientName ?? null, p_appointment: p.appointmentId ?? null, p_note: p.note ?? null,
+        p_patient_name: p.patientName ?? other, p_appointment: p.appointmentId ?? null, p_note: p.note ?? null,
       })) as { proposalId: string; patientName: string | null; treatment: string | null; startsAt: string }
-      const state = p.action === 'book' ? await turnState(db, p.messageId) : null
-      if (state && state.conversationId === p.conversationId) {
-        const said = [state.text, ...((await db.rpc('bot_recent_inbound', { p_message: p.messageId })) as string[])]
+      if (state) {
         const doubts = /[?¿]|\b(no|pero|espera\w*)\b/i.test(plainRequest(state.text))
         if (!doubts && said.some((text) => asksToBook(text, localIso(r.startsAt), todayLaPaz()))) {
           await db.rpc('bot_accept_proposal', { p_proposal: r.proposalId, p_message: p.messageId })

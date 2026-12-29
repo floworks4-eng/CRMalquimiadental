@@ -50,7 +50,7 @@ async function preguntado(phone: string, name: string, hora: string) {
   const a = await send(phone, 'quisiera saber los horarios')
   await actions.contact(db, { ...ref(a), name })
   await actions.propose(db, { ...ref(a), action: 'book', startsAt: at(hora) })
-  await actions.reply(db, { messageId: a.messageId, text: `¿Le agendo el lunes a las ${hora}?`, agent: 'agenda' })
+  await actions.reply(db, { messageId: a.messageId, text: `¿Le agendo el lunes ${Number(monday.slice(8, 10))} a las ${hora}?`, agent: 'agenda' })
   return a
 }
 
@@ -145,6 +145,22 @@ describe('sí a una hora ofrecida sin propuesta', () => {
     const b = await send(phone, 'Si está bien a esa hora')
     expect(b.turn).toMatchObject({ route: 'send', reason: 'confirmed' })
     expect((b.turn as { text: string }).text).toContain('15:30')
+  })
+  it.each(['ya pues', 'dale nomás', 'claro que sí', 'me parece bien', 'sí, a las 16:30'])('«%s» agenda a la primera', async (respuesta) => {
+    const phone = `+5917510${String(1000 + n)}`
+    const a = await send(phone, `El ${nombre} se puede?`)
+    await actions.contact(db, { ...ref(a), name: 'Nora Vidal' })
+    const hora = { 'ya pues': '14:00', 'dale nomás': '14:30', 'claro que sí': '15:00', 'me parece bien': '16:00', 'sí, a las 16:30': '16:30' }[respuesta]!
+    await actions.reply(db, { messageId: a.messageId, text: `¿Le anoto el ${nombre} a las *${hora}*?`, agent: 'agenda' })
+    const b = await send(phone, respuesta)
+    expect(b.turn).toMatchObject({ route: 'send', reason: 'confirmed' })
+    expect((b.turn as { text: string }).text).toContain(hora)
+  })
+  it('si el modelo olvida el nombre, la cita del hermano no queda a nombre de quien escribe', async () => {
+    const phone = '+59175000030'
+    const a = await send(phone, 'quiero cita para mi hermano')
+    await actions.contact(db, { ...ref(a), name: 'Sara Quiroga' })
+    expect(await actions.propose(db, { ...ref(a), action: 'book', startsAt: at('17:00') })).toMatchObject({ ok: false, error: 'NAME_REQUIRED' })
   })
   it('con una propuesta vieja de otra hora, el «sí» agenda la recién ofrecida', async () => {
     const phone = '+59175000021'
