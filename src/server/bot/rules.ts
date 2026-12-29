@@ -164,7 +164,7 @@ export function asksToBook(text: string, startsAt: string, today: string) {
  */
 export function offeredSlot(asked: string, slots: string[], today: string) {
   const t = normalizeName(asked)
-  if (!/\b(anoto|agendo|reservo)\b[^?]*\?/.test(t) || /reprogram|cambi|cancel/.test(t)) return null
+  if (!/\b(anoto|agendo|reservo|confirmo)\b[^?]*\?/.test(t) || /reprogram|cambi|cancel/.test(t)) return null
   const times = new Set([...t.matchAll(/\b(\d{1,2}):(\d{2})\b/g)].map((m) => `${m[1].padStart(2, '0')}:${m[2]}`))
   if (times.size !== 1) return null
   const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10)

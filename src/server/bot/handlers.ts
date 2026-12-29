@@ -224,6 +224,14 @@ async function bookAsked(db: BotDb, state: TurnState, messageId: string) {
   }
 }
 
+/** La pregunta nombra un día distinto al de la propuesta. */
+function contradictsDay(asked: string, startsAt: string) {
+  const t = normalizeName(asked)
+  const days = t.match(/\b(domingo|lunes|martes|miercoles|jueves|viernes|sabado)\b/g)
+  const weekday = new Intl.DateTimeFormat('es', { timeZone: TZ, weekday: 'long' }).format(new Date(startsAt))
+  return !!days && !days.includes(normalizeName(weekday))
+}
+
 async function bookOffered(db: BotDb, conversationId: string, messageId: string, asked: string) {
   const today = todayLaPaz()
   const rows = ((await db.rpc('bot_slots', { p_treatment: null, p_from: today, p_to: addDays(today, 6) })) ?? []) as { slot_start: string }[]
@@ -336,10 +344,18 @@ export const actions = {
     // Un «sí» a lo que se acaba de preguntar se ejecuta aquí: el modelo a veces vuelve a preguntar en vez de confirmar.
     const asked = [...t.history].reverse().find((h) => h.direction === 'out')?.body ?? ''
     const q = t.proposal
+    // Mover una cita solo si se habló de cambiarla: el modelo a veces lo prepara cuando el paciente pide una nueva.
+    const moving = /reprogram|cambi|mover|muevo|pasar|paso/i.test([asked, text, ...((await db.rpc('bot_recent_inbound', { p_message: p.messageId })) as string[])].join(' '))
+    // La propuesta guardada sirve solo si es la que se acaba de preguntar; las anteriores quedan obsoletas.
+    const sameAsAsked =
+      !!q &&
+      asked.includes(localIso(q.startsAt).slice(11, 16)) &&
+      (q.action !== 'reschedule' || moving) &&
+      !contradictsDay(asked, localIso(q.startsAt))
     const accepted =
       !!q &&
+      sameAsAsked &&
       asked.includes('?') &&
-      asked.includes(localIso(q.startsAt).slice(11, 16)) &&
       // Cancelar solo se ejecuta si lo que se preguntó fue cancelar.
       (q.action !== 'cancel' || /cancel/i.test(asked)) &&
       (isClearYes(text) || (q.action === 'book' && asksToBook(text, localIso(q.startsAt), todayLaPaz())))
@@ -350,8 +366,8 @@ export const actions = {
         return { route: r.send ? ('send' as const) : ('stop' as const), reason: 'confirmed', ...r }
       }
     }
-    // Dijo sí a una hora que el modelo ofreció sin guardar la propuesta: se agenda sin volver a preguntar.
-    if (!t.proposal && isClearYes(text)) {
+    // Dijo sí a la hora recién ofrecida y no hay propuesta de esa hora (ninguna, o una vieja): se agenda sin volver a preguntar.
+    if (!sameAsAsked && isClearYes(text)) {
       const confirmation = await bookOffered(db, t.conversationId, p.messageId, asked)
       if (confirmation) {
         const r = await reply(db, p.messageId, confirmation, 'agenda')

@@ -146,6 +146,33 @@ describe('sí a una hora ofrecida sin propuesta', () => {
     expect(b.turn).toMatchObject({ route: 'send', reason: 'confirmed' })
     expect((b.turn as { text: string }).text).toContain('15:30')
   })
+  it('con una propuesta vieja de otra hora, el «sí» agenda la recién ofrecida', async () => {
+    const phone = '+59175000021'
+    const a = await send(phone, 'quisiera saber los horarios')
+    await actions.contact(db, { ...ref(a), name: 'Omar Ticona' })
+    await actions.propose(db, { ...ref(a), action: 'book', startsAt: at('09:00') })
+    await actions.reply(db, { messageId: a.messageId, text: '¿Le agendo el lunes a las 09:00?', agent: 'agenda' })
+    const b = await send(phone, `El ${nombre} se puede?`)
+    await actions.reply(db, { messageId: b.messageId, text: `Para el ${nombre} tenemos la agenda libre 😊 ¿Le anoto a las *10:30*?`, agent: 'agenda' })
+    const c = await send(phone, 'Si está bien a esa hora')
+    expect(c.turn).toMatchObject({ route: 'send', reason: 'confirmed' })
+    expect((c.turn as { text: string }).text).toContain('10:30')
+  })
+  it('un «sí» no mueve la cita de otro si nadie pidió cambiarla', async () => {
+    const phone = '+59175000022'
+    const a = await send(phone, 'quiero una cita')
+    await actions.propose(db, { ...ref(a), action: 'book', startsAt: at('12:00'), patientName: 'Pablo Arce' })
+    await db.rpc('bot_accept_proposal', { p_proposal: (await pg.query<{ id: string }>('select id from public.wa_proposals where conversation_id = $1', [a.conversationId])).rows[0].id, p_message: a.messageId })
+    await db.rpc('bot_confirm', { p_conversation: a.conversationId, p_message: a.messageId })
+    await actions.reply(db, { messageId: a.messageId, text: 'Listo', agent: 'agenda' })
+    const vieja = ((await db.rpc('bot_appointments', { p_conversation: a.conversationId })) as { id: string; startsAt: string }[])[0]
+    const b = await send(phone, `El ${nombre} se puede?`)
+    await actions.propose(db, { ...ref(b), action: 'reschedule', appointmentId: vieja.id, startsAt: `${dia.toISOString().slice(0, 10)}T11:30:00-04:00` })
+    await actions.reply(db, { messageId: b.messageId, text: `¿Le confirmo la cita para el ${nombre} a las *11:30*?`, agent: 'agenda' })
+    await send(phone, 'Si está bien a esa hora')
+    const citas = (await db.rpc('bot_appointments', { p_conversation: a.conversationId })) as { id: string; startsAt: string }[]
+    expect(citas.find((x) => x.id === vieja.id)!.startsAt).toBe(vieja.startsAt)
+  })
   it('un «sí» a una pregunta sin hora o con dos horas no agenda', () => {
     const slots = [`${dia.toISOString().slice(0, 10)}T15:30:00-04:00`, `${dia.toISOString().slice(0, 10)}T16:00:00-04:00`]
     for (const q of ['¿Quiere que le busque una hora?', `¿Le anoto el ${nombre} a las 15:30 o a las 16:00?`, '¿Le anoto a las 15:30?', `¿Cancelo y le anoto el ${nombre} a las 15:30?`])
